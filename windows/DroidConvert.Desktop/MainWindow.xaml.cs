@@ -36,8 +36,15 @@ public partial class MainWindow : Window
                 StatusText.Text = "Skipped unsupported file: " + Path.GetFileName(path);
                 continue;
             }
-            var info = new FileInfo(path);
-            _files.Add(new QueuedFile(path, info.Length));
+            try
+            {
+                var info = new FileInfo(path);
+                using var archive = ZipFile.OpenRead(path);
+                var expandedLength = archive.Entries.Sum(entry => entry.Length);
+                if (expandedLength > 16L * 1024 * 1024 * 1024) throw new InvalidDataException("Archive expands beyond the 16 GiB safety limit.");
+                _files.Add(new QueuedFile(path, info.Length, expandedLength));
+            }
+            catch (Exception ex) { StatusText.Text = $"Could not read {Path.GetFileName(path)}: {ex.Message}"; }
         }
         UpdateSummary();
     }
@@ -78,14 +85,14 @@ public partial class MainWindow : Window
         WorkProgress.IsIndeterminate = false;
         WorkProgress.Value = 0;
         var files = _files.ToList();
-        long total = files.Sum(x => x.Length);
+        long total = files.Sum(x => x.ExpandedLength);
         long done = 0;
         try
         {
             foreach (var file in files)
             {
                 token.ThrowIfCancellationRequested();
-                var target = Path.Combine(_lastOutput, SafeFolderName(Path.GetFileNameWithoutExtension(file.Name)));
+                var target = Path.Combine(_lastOutput, SafeFolderName(file.Name));
                 Directory.CreateDirectory(target);
                 var localBase = done;
                 var progress = new Progress<(long Current, string Label)>(p =>
@@ -95,7 +102,7 @@ public partial class MainWindow : Window
                     StatusText.Text = p.Label;
                 });
                 var extracted = await Task.Run(() => ExtractArchive(file.FullPath, target, token, progress), token);
-                done += file.Length;
+                done += file.ExpandedLength;
                 WorkProgress.Value = total == 0 ? 100 : done * 100d / total;
                 StatusText.Text = $"Extracted {file.Name} · {extracted:N0} entries";
             }
@@ -166,8 +173,9 @@ public partial class MainWindow : Window
         public string FullPath { get; }
         public string Name => Path.GetFileName(FullPath);
         public long Length { get; }
+        public long ExpandedLength { get; }
         public string SizeText => Length < 1024 * 1024 ? $"{Length / 1024d:N1} KB" : $"{Length / (1024d * 1024):N1} MB";
         public string Details => Path.GetExtension(FullPath).Trim('.').ToUpperInvariant() + " archive";
-        public QueuedFile(string path, long length) { FullPath = path; Length = length; }
+        public QueuedFile(string path, long length, long expandedLength) { FullPath = path; Length = length; ExpandedLength = expandedLength; }
     }
 }
