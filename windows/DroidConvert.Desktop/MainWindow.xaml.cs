@@ -202,7 +202,7 @@ public partial class MainWindow : Window
                 var isFinal = i == segments.Length - 1;
                 if (paths.TryGetValue(current, out var existingIsDirectory))
                 {
-                    if (isFinal || !existingIsDirectory)
+                    if (!existingIsDirectory || (isFinal && !isDirectory))
                         throw new InvalidDataException("Archive contains duplicate or conflicting paths: " + current);
                 }
                 else
@@ -229,12 +229,13 @@ public partial class MainWindow : Window
     {
         var normalized = entry.FullName.Replace('\\\\', '/');
         if (string.IsNullOrWhiteSpace(normalized) || normalized.StartsWith('/') ||
-            Path.IsPathRooted(normalized) || normalized.Contains(':') ||
-            normalized.Split('/').Any(part => part is "" or "." or ".." && part != ""))
+            Path.IsPathRooted(normalized) || normalized.Contains(':'))
             throw new InvalidDataException("Unsafe archive path detected: " + entry.FullName);
 
         var isDirectory = normalized.EndsWith('/');
         var path = isDirectory ? normalized[..^1] : normalized;
+        if (path.Length == 0 || path.Split('/').Any(part => part.Length == 0 || part is "." or ".."))
+            throw new InvalidDataException("Unsafe archive path detected: " + entry.FullName);
         if (path.Length > 240) throw new InvalidDataException("Archive path exceeds the 240-character safety limit.");
         foreach (var segment in path.Split('/'))
         {
