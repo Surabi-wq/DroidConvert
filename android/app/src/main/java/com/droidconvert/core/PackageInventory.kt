@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import java.io.File
+import java.util.zip.ZipFile
 
 class PackageInventory(context: Context) {
     private val packageManager = context.packageManager
@@ -16,19 +17,50 @@ class PackageInventory(context: Context) {
             packageManager.getInstalledApplications(0)
         }
         return apps.mapNotNull { info ->
-            val base = info.sourceDir ?: return@mapNotNull null
-            val splits = info.splitSourceDirs?.toList().orEmpty()
-            val paths = listOf(base) + splits
-            val pkg = if (Build.VERSION.SDK_INT >= 33) {
-                packageManager.getPackageInfo(info.packageName, PackageManager.PackageInfoFlags.of(0))
-            } else {
-                packageManager.getPackageInfo(info.packageName, 0)
+            try {
+                val base = info.sourceDir ?: return@mapNotNull null
+                val splits = info.splitSourceDirs?.toList().orEmpty()
+                val paths = listOf(base) + splits
+                val pkg = if (Build.VERSION.SDK_INT >= 33) {
+                    packageManager.getPackageInfo(info.packageName, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    packageManager.getPackageInfo(info.packageName, 0)
+                }
+                val code = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
+                InstalledPackage(
+                    label = packageManager.getApplicationLabel(info).toString(),
+                    packageName = info.packageName,
+                    versionName = pkg.versionName,
+                    versionCode = code,
+                    baseApkPath = base,
+                    splitApkPaths = splits,
+                    totalSourceBytes = paths.sumOf { File(it).length() },
+                    nativeAbis = detectNativeAbis(paths)
+                )
+            } catch (_: PackageManager.NameNotFoundException) {
+                null // Package changed while the inventory was being read.
+            } catch (_: SecurityException) {
+                null // Respect package-visibility and platform access restrictions.
+            } catch (_: java.io.IOException) {
+                null // Ignore an unreadable package archive without aborting the inventory.
             }
-            val code = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
-            InstalledPackage(
-                packageManager.getApplicationLabel(info).toString(), info.packageName,
-                pkg.versionName, code, base, splits, paths.sumOf { File(it).length() }
-            )
         }.sortedBy { it.label.lowercase() }
+    }
+
+    private fun detectNativeAbis(apkPaths: List<String>): Set<String> {
+        val abis = linkedSetOf<String>()
+        apkPaths.forEach { path ->
+            ZipFile(path).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val name = entries.nextElement().name
+                    if (name.startsWith("lib/")) {
+                        val parts = name.split('/')
+                        if (parts.size >= 3 && parts[2].endsWith(".so")) abis += parts[1]
+                    }
+                }
+            }
+        }
+        return abis
     }
 }
