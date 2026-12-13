@@ -5,6 +5,54 @@ namespace DroidConvert.Desktop;
 
 internal static class UniversalApkBuilder
 {
+
+    public static async Task ExtractExistingUniversalFromApkSetAsync(
+        string apkSetPath,
+        string outputApkPath,
+        CancellationToken cancellationToken,
+        IProgress<string>? progress = null)
+    {
+        if (!File.Exists(apkSetPath) || !Path.GetExtension(apkSetPath).Equals(".apks", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Input must be an APK Set archive (.apks).");
+
+        var output = Path.GetFullPath(outputApkPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        var temporary = output + ".partial-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            progress?.Report("Checking whether the APK set already contains universal.apk…");
+            using (var archive = ZipFile.OpenRead(apkSetPath))
+            {
+                var entry = archive.GetEntry("universal.apk")
+                    ?? throw new InvalidDataException("This .apks archive does not contain universal.apk. It contains split/device-targeted components only; obtain the original .aab and use bundletool to build a universal APK.");
+                cancellationToken.ThrowIfCancellationRequested();
+                await using var source = entry.Open();
+                await using var destination = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, useAsync: true);
+                await source.CopyToAsync(destination, 128 * 1024, cancellationToken);
+                await destination.FlushAsync(cancellationToken);
+            }
+
+            ValidateUniversalApk(temporary);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (File.Exists(output)) File.Delete(output);
+            File.Move(temporary, output);
+            progress?.Report("Existing universal.apk extracted and structurally validated.");
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+        }
+    }
+
+    private static void ValidateUniversalApk(string apkPath)
+    {
+        using var apk = ZipFile.OpenRead(apkPath);
+        if (apk.GetEntry("AndroidManifest.xml") is null)
+            throw new InvalidDataException("Generated file is not a valid APK container: AndroidManifest.xml is missing.");
+        if (!apk.Entries.Any(entry => entry.FullName.EndsWith(".dex", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Generated APK contains no DEX bytecode; refusing to publish an incomplete output.");
+    }
+
     public static async Task BuildFromBundleAsync(
         string bundlePath,
         string bundleToolJar,
@@ -81,13 +129,7 @@ internal static class UniversalApkBuilder
                 await destination.FlushAsync(cancellationToken);
             }
 
-            using (var apk = ZipFile.OpenRead(extractedPath))
-            {
-                if (apk.GetEntry("AndroidManifest.xml") is null)
-                    throw new InvalidDataException("Generated file is not a valid APK container: AndroidManifest.xml is missing.");
-                if (!apk.Entries.Any(entry => entry.FullName.EndsWith(".dex", StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidDataException("Generated APK contains no DEX bytecode; refusing to publish an incomplete output.");
-            }
+            ValidateUniversalApk(extractedPath);
 
             cancellationToken.ThrowIfCancellationRequested();
             if (File.Exists(output)) File.Delete(output);
