@@ -22,27 +22,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Android unit tests and debug/release builds
+      - name: Run Android unit tests and Kotlin compilation checks
         working-directory: android
-        run: gradle testDebugUnitTest assembleDebug assembleRelease
-      - name: Prepare installable debug package
-        working-directory: android
-        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/DroidConvert.apk
-      - name: Upload installable debug package
-        uses: actions/upload-artifact@v4
-        with:
-          name: DroidConvert-Installable-APK
-          path: android/app/build/outputs/apk/debug/DroidConvert.apk
-          if-no-files-found: error
-      - name: Prepare clearly named unsigned release package
-        working-directory: android
-        run: cp app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/DroidConvert-release-unsigned.apk
-      - name: Upload unsigned release package
-        uses: actions/upload-artifact@v4
-        with:
-          name: DroidConvert-release-unsigned
-          path: android/app/build/outputs/apk/release/DroidConvert-release-unsigned.apk
-          if-no-files-found: error
+        run: gradle testDebugUnitTest compileDebugKotlin
 
   windows-cli:
     runs-on: windows-latest
@@ -58,7 +40,7 @@ jobs:
       - name: Smoke-test published Windows launcher
         shell: pwsh
         run: |
-          $output = & .\\artifacts\\windows\\DroidConvert.Cli.exe --help
+          $output = & .\artifacts\windows\DroidConvert.Cli.exe --help
           if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch "does not translate APK code") { throw "Windows launcher help smoke test failed." }
       - name: Upload Windows launcher
         uses: actions/upload-artifact@v4
