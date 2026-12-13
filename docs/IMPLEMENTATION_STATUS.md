@@ -13,7 +13,8 @@ Last updated: 2026-12-13
 | Installed applications | Implemented: app icon, label, package ID, version, size, package type, search, single/split filter, name/size sorting, refresh, details dialog, analyze and export actions |
 | Compatibility Analyzer | Implemented: package selection and detailed findings/evidence dialog using the existing analyzer; static-only limitation is disclosed |
 | Export feedback | Implemented: busy indicator, status line, success/error dialog, Android document picker and existing read-back verification |
-| Application details | Implemented: version, version code, base APK path, split component names/sizes, aggregate source size and detected native ABIs |\n| Inventory controls | Implemented: manual refresh, search, package-type filter and sort order; filter state remains in memory while the Activity is alive |
+| Application details | Implemented: version, version code, base APK path, split component names/sizes, aggregate source size and detected native ABIs |
+| Inventory controls | Implemented: manual refresh, search, package-type filter and sort order; filter state remains in memory while the Activity is alive |
 | Settings and capability disclosure | Implemented: theme behavior, export verification and explicit disclosure of unavailable features |
 | Persistent export history | Implemented: locally stores up to 100 export attempts with filename, destination URI, timestamp, outcome and verification/error summary; users can clear history without deleting exported files |
 | Application private-data backup/restore | Not implemented; private app data is not represented as exportable |
