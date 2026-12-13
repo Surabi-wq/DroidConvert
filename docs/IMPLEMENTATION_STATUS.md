@@ -16,7 +16,7 @@ Last updated: 2026-12-13
 | Application details | Implemented: version, version code, base APK path, split component names/sizes, aggregate source size and detected native ABIs |
 | Inventory controls | Implemented: manual refresh, search, package-type filter and sort order; filter state remains in memory while the Activity is alive |
 | Settings and capability disclosure | Implemented: theme behavior, export verification and explicit disclosure of unavailable features |
-| Persistent export history | Implemented: locally stores up to 100 export attempts with filename, destination URI, timestamp, outcome and verification/error summary; users can clear history without deleting exported files |
+| Persistent export history | Implemented: locally stores up to 100 export attempts with filename, destination URI, timestamp, outcome and verification/error summary; supports filename search, outcome filters, best-effort open-file action for successful exports, and clearing records without deleting exported files |
 | Application private-data backup/restore | Not implemented; private app data is not represented as exportable |
 | APK repackaging/conversion studio | Not implemented |
 | Full split/base APK visual breakdown | Not implemented; current UI identifies single versus split package and exports verified APKS archive |
@@ -52,4 +52,4 @@ Last updated: 2026-12-13
 
 A CI run marked successful proves only that the configured build and automated tests completed for that commit. It does not prove runtime behavior on physical devices, accessibility compliance or responsive behavior across all screen sizes. UI instrumentation, physical-device and integration evidence are still required before calling the UI production-ready.
 
-No APK release artifact is being generated as part of this UI/UX maturation task. The current phase adds application details, inventory controls, local export history and accessibility improvements; persistent multi-selection, batch export, progress cancellation and a full conversion workflow remain separate engineering tasks.
+No APK release artifact is being generated as part of this UI/UX maturation task. The current phase adds application details, inventory controls, searchable/filterable local export history with a best-effort open-file action, and accessibility improvements; persistent multi-selection, batch export, progress cancellation and a full conversion workflow remain separate engineering tasks.
