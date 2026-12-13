@@ -10,9 +10,9 @@ import java.util.zip.ZipInputStream
 
 class BatchApkArchiveTest {
     @Test fun writesMultipleAppsWithSeparateBaseAndSplitFoldersAndVerifiesBytes() {
-        val firstBase = File.createTempFile("first-base", ".apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        val firstSplit = File.createTempFile("first-config", ".apk").apply { writeBytes(byteArrayOf(4, 5)) }
-        val secondBase = File.createTempFile("second-base", ".apk").apply { writeBytes(byteArrayOf(6, 7, 8, 9)) }
+        val firstBase = ApkTestFixture.create("firstbase")
+        val firstSplit = ApkTestFixture.create("firstconfig", manifest = false)
+        val secondBase = ApkTestFixture.create("secondbase")
         try {
             val apps = listOf(
                 BatchApkPackage("org.example.first", "First \"App\"", listOf(firstBase, firstSplit)),
@@ -22,7 +22,7 @@ class BatchApkArchiveTest {
             val receipt = BatchApkArchiveBuilder.write(apps, output)
             assertEquals(2, receipt.packageCount)
             assertEquals(3, receipt.componentCount)
-            assertEquals(9L, receipt.bytesWritten)
+            assertEquals(firstBase.length() + firstSplit.length() + secondBase.length(), receipt.bytesWritten)
 
             val entries = mutableMapOf<String, ByteArray>()
             ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
@@ -31,9 +31,9 @@ class BatchApkArchiveTest {
                     entries[entry.name] = zip.readBytes()
                 }
             }
-            assertTrue(entries["packages/org.example.first/base.apk"]!!.contentEquals(byteArrayOf(1, 2, 3)))
+            assertTrue(entries["packages/org.example.first/base.apk"]!!.contentEquals(firstBase.readBytes()))
             assertTrue(entries.keys.any { it.startsWith("packages/org.example.first/splits/") })
-            assertTrue(entries["packages/org.example.second/base.apk"]!!.contentEquals(byteArrayOf(6, 7, 8, 9)))
+            assertTrue(entries["packages/org.example.second/base.apk"]!!.contentEquals(secondBase.readBytes()))
             val manifest = entries["droidconvert-batch-manifest.json"]!!.toString(Charsets.UTF_8)
             assertTrue(manifest.contains("droidconvert-batch-v1"))
             assertTrue(manifest.contains("First") && manifest.contains("App"))
@@ -41,7 +41,7 @@ class BatchApkArchiveTest {
             val verified = BatchApkArchiveVerifier.verify(ByteArrayInputStream(output.toByteArray()), receipt)
             assertEquals(2, verified.verifiedApplications)
             assertEquals(3, verified.verifiedComponents)
-            assertEquals(9L, verified.verifiedBytes)
+            assertEquals(receipt.bytesWritten, verified.verifiedBytes)
         } finally {
             firstBase.delete(); firstSplit.delete(); secondBase.delete()
         }
@@ -54,7 +54,7 @@ class BatchApkArchiveTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsInvalidPackageId() {
-        val apk = File.createTempFile("batch", ".apk")
+        val apk = ApkTestFixture.create("batch")
         try {
             BatchApkArchiveBuilder.write(listOf(BatchApkPackage("../unsafe", "Unsafe", listOf(apk))), ByteArrayOutputStream())
         } finally { apk.delete() }
