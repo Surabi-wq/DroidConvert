@@ -62,6 +62,7 @@ object CompatibilityAnalyzer {
             unknown = true
             missing += "Google Play Services evidence is incomplete"
         } else if (apk.requiresGooglePlayServices && !runtime.googlePlayServicesAvailable) {
+            conflict = true
             reasons += "Google Play Services required but unavailable"
             missing += "Google Play Services"
         } else { satisfied++; reasons += "Google Play Services requirement met or not required" }
