@@ -15,8 +15,8 @@
           <TextBlock Text="TOOLS" Foreground="{StaticResource TextMuted}" FontSize="10" FontWeight="Bold" Margin="0,0,0,12"/>
           <Border Background="#203B5C" CornerRadius="9" Padding="12"><StackPanel Orientation="Horizontal"><TextBlock Text="▦" FontSize="18" Margin="0,0,12,0"/><TextBlock Text="Archive Extractor" FontWeight="SemiBold" VerticalAlignment="Center"/></StackPanel></Border>
           <TextBlock Text="SUPPORTED INPUT" Foreground="{StaticResource TextMuted}" FontSize="10" FontWeight="Bold" Margin="0,28,0,10"/>
-          <TextBlock Text="APK · APKS · APKM" FontSize="12" Margin="0,0,0,7"/>
-          <TextBlock Text="XAPK · ZIP" FontSize="12"/>
+          <TextBlock Text="APK · APKS · APKM · AAB" FontSize="12" Margin="0,0,0,7"/>
+          <TextBlock Text="XAPK · ZIP · AAB → Universal APK" FontSize="12"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom">
           <Border Height="1" Background="{StaticResource Line}" Margin="0,0,0,14"/>
@@ -37,7 +37,7 @@
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="Drop files here" FontSize="16" FontWeight="SemiBold"/>
-            <TextBlock Text="Add APK, APKS, APKM, XAPK or ZIP files. Multiple files are supported." Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,5,0,0"/>
+            <TextBlock Text="Add APK/APKS/APKM/XAPK/ZIP archives, or an AAB to build a universal APK with bundletool." Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,5,0,0"/>
           </StackPanel>
           <Button Grid.Column="1" Content="+  Add files" Background="#347FD4" BorderBrush="#347FD4" Click="AddFiles_Click"/>
         </Grid>
@@ -52,7 +52,7 @@
           <ListBox x:Name="FilesList" Grid.Row="1" SelectionMode="Extended">
             <ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Border Width="34" Height="34" CornerRadius="8" Background="#274568" VerticalAlignment="Center"><TextBlock Text="APK" FontSize="9" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12"/><TextBlock Text="{Binding Details}" Foreground="{StaticResource TextMuted}" FontSize="10" Margin="0,3,0,0"/></StackPanel><TextBlock Grid.Column="2" Text="{Binding SizeText}" Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/></Grid></DataTemplate></ListBox.ItemTemplate>
           </ListBox>
-          <Grid Grid.Row="2" Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel VerticalAlignment="Center"><TextBlock x:Name="QueueSummary" Text="No files added" Foreground="{StaticResource TextMuted}" FontSize="11"/><TextBlock x:Name="StatusText" Text="Ready" FontSize="12" Margin="0,5,0,0"/></StackPanel><Button x:Name="CancelButton" Grid.Column="1" Content="Cancel" Margin="0,0,8,0" Visibility="Collapsed" Click="Cancel_Click"/><Button x:Name="ExtractButton" Grid.Column="2" Content="Extract files  →" Background="#347FD4" BorderBrush="#347FD4" Click="Extract_Click"/>
+          <Grid Grid.Row="2" Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel VerticalAlignment="Center"><TextBlock x:Name="QueueSummary" Text="No files added" Foreground="{StaticResource TextMuted}" FontSize="11"/><TextBlock x:Name="StatusText" Text="Ready" FontSize="12" Margin="0,5,0,0"/></StackPanel><Button x:Name="CancelButton" Grid.Column="1" Content="Cancel" Margin="0,0,8,0" Visibility="Collapsed" Click="Cancel_Click"/><Button Grid.Column="2" Content="Build Universal APK" Margin="0,0,8,0" Click="BuildUniversalApk_Click"/><Button x:Name="ExtractButton" Grid.Column="3" Content="Extract files  →" Background="#347FD4" BorderBrush="#347FD4" Click="Extract_Click"/>
           </Grid>
         </Grid>
       </Border>
