@@ -55,6 +55,7 @@ Last updated: 2026-12-13
 |---|---|
 | Windows AAB input | Implemented: .aab accepted by package queue and validated for BundleConfig.pb and base manifest |
 | Universal APK build | Implemented: invokes official bundletool with --mode=universal, extracts universal.apk from the temporary APK set |
+| Existing APK set universal extraction | Implemented: extracts and validates an existing universal.apk entry from .apks without modifying its signature; fails clearly when absent |
 | Output validation | Implemented: requires AndroidManifest.xml and DEX bytecode before publishing; temporary output is removed on cancellation/failure |
 | Installed split APK reverse-merge | Not implemented and not claimed: installed split outputs do not provide a reliable reversible path to the original universal package |
 | Publisher signing identity | Not implemented: current build uses bundletool default debug signing when no keystore is supplied; output cannot update the Play-signed app |
