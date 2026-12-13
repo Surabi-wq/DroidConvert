@@ -10,9 +10,9 @@ Last updated: 2026-12-13
 | Visual system | Implemented: consistent spacing, cards, typography hierarchy, surfaces, borders and blue accent |
 | Light and dark appearance | Implemented: Android system theme resources plus runtime palette selection |
 | Dashboard | Implemented: detected package count, aggregate APK source size, device-volume free-space context, quick actions and truthful empty activity state |
-| Installed applications | Implemented: app icon, label, package ID, version-independent size/type summary, search by label/package ID, name/size sorting, analyze and export actions |
-| Compatibility Analyzer | Implemented: package selection and detailed findings/evidence dialog using the existing analyzer |
-| Export feedback | Implemented: busy indicator, status line, success/error dialog, Android document picker and existing read-back verification |
+| Installed applications | Implemented: app icon, label, package ID, version, size, package type, search, single/split filter, name/size sorting, refresh, details dialog, analyze and export actions |
+| Compatibility Analyzer | Implemented: package selection and detailed findings/evidence dialog using the existing analyzer; static-only limitation is disclosed |
+| Export feedback | Implemented: busy indicator, status line, success/error dialog, Android document picker and existing read-back verification |\n| Application details | Implemented: version, version code, base APK path, split component names/sizes, aggregate source size and detected native ABIs |\n| Inventory controls | Implemented: manual refresh, search, package-type filter and sort order; filter state remains in memory while the Activity is alive |
 | Settings and capability disclosure | Implemented: theme behavior, export verification and explicit disclosure of unavailable features |
 | Persistent export history | Not implemented; dashboard intentionally shows an empty state rather than fabricated activity |
 | Application private-data backup/restore | Not implemented; private app data is not represented as exportable |
@@ -50,4 +50,4 @@ Last updated: 2026-12-13
 
 A CI run marked successful proves only that the configured build and automated tests completed for that commit. It does not prove runtime behavior on physical devices, accessibility compliance or responsive behavior across all screen sizes. UI instrumentation, physical-device and integration evidence are still required before calling the UI production-ready.
 
-No APK release artifact is being generated as part of this UI/UX maturation task.
+No APK release artifact is being generated as part of this UI/UX maturation task. The current phase adds application detail and inventory controls; persistent selection, batch export, durable history, progress cancellation and a full conversion workflow remain separate engineering tasks.
