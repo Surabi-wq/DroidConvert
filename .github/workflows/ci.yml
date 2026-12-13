@@ -24,7 +24,7 @@ jobs:
           gradle-version: '8.9'
       - name: Run Android unit tests and Kotlin compilation checks
         working-directory: android
-        run: gradle testDebugUnitTest compileDebugKotlin
+        run: gradle testDebugUnitTest compileDebugKotlin assembleRelease bundleRelease
 
   windows-cli:
     runs-on: windows-latest
