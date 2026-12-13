@@ -14,11 +14,14 @@ Requirements:
 
 In DroidConvert for Windows:
 
-1. Add or select the original `.aab` file.
-2. Choose **Build Universal APK**.
-3. Select the official bundletool JAR.
-4. Choose the output filename ending in `.apk`.
-5. Review the signing notice and run the build.
+- From an original `.aab`: add or select the bundle, choose **Build Universal APK**,
+  select the official bundletool JAR, choose the output `.apk` filename, review
+  the signing notice, and run the build.
+- From an existing `.apks` file: select it and choose **Build Universal APK**.
+  DroidConvert extracts `universal.apk` only if that exact entry is already
+  present, then validates the APK without changing its signature. If the APK
+  set contains only device-targeted split components, the operation stops and
+  asks for the original `.aab`.
 
 The workflow invokes:
 
