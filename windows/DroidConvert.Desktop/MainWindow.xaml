@@ -29,8 +29,8 @@
     <Grid Grid.Column="1">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel Grid.Row="0" Margin="0,2,0,22">
-        <TextBlock Text="Extract Android packages" FontSize="27" FontWeight="Bold"/>
-        <TextBlock Text="Inspect and unpack APK containers while preserving the original contents." Foreground="{StaticResource TextMuted}" FontSize="13" Margin="0,7,0,0"/>
+        <TextBlock Text="Android package workspace" FontSize="27" FontWeight="Bold"/>
+        <TextBlock Text="Inspect, safely extract Android packages, and build a universal APK from an original AAB." Foreground="{StaticResource TextMuted}" FontSize="13" Margin="0,7,0,0"/>
       </StackPanel>
       <Border Grid.Row="1" Background="#14243A" BorderBrush="#3A628B" BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,16">
         <Grid>
