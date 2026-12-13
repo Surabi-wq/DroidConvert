@@ -58,7 +58,7 @@ object ApkPackageInstaller {
         val actual = linkedMapOf<String, Pair<Long, String>>()
         var manifest: JSONObject? = null
         var baseSeen = false
-        var splitIndex = 0
+        val sessionNames = linkedSetOf("base.apk")
         context.contentResolver.openInputStream(source)?.use { raw ->
             ZipInputStream(raw.buffered()).use { zip ->
                 while (true) {
@@ -79,7 +79,15 @@ object ApkPackageInstaller {
                             }
                             val digest = MessageDigest.getInstance("SHA-256")
                             var size = 0L
-                            val sessionName = if (entry.name == "base.apk") "base.apk" else "split_${splitIndex++}.apk"
+                            // Preserve Android's split_<splitName>.apk convention. The
+                            // PackageInstaller session uses the APK file name to associate
+                            // each split with its manifest splitName; synthetic split_0.apk
+                            // names can make valid Play Store split sets fail to install.
+                            val sessionName = entry.name.substringAfterLast('/')
+                            require(sessionNames.add(sessionName)) { "Duplicate PackageInstaller entry name: $sessionName" }
+                            require(sessionName == "base.apk" || sessionName.matches(Regex("split_[A-Za-z0-9._-]+\\.apk"))) {
+                                "Invalid Android split APK filename: $sessionName"
+                            }
                             session.openWrite(sessionName, 0, -1).use { output ->
                                 val buffer = ByteArray(64 * 1024)
                                 while (true) {
