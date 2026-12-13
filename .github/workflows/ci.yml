@@ -46,6 +46,11 @@ jobs:
         run: dotnet build windows/DroidConvert.Cli/DroidConvert.Cli.csproj --configuration Release
       - name: Publish self-contained Windows emulator launcher
         run: dotnet publish windows/DroidConvert.Cli/DroidConvert.Cli.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/windows
+      - name: Smoke-test published Windows launcher
+        shell: pwsh
+        run: |
+          $output = & .\\artifacts\\windows\\DroidConvert.Cli.exe --help
+          if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch "does not translate APK code") { throw "Windows launcher help smoke test failed." }
       - name: Upload Windows launcher
         uses: actions/upload-artifact@v4
         with:
