@@ -132,7 +132,35 @@ class MainActivity : ComponentActivity() {
         root.addView(navigation())
         setContentView(root)
         render()
-        scan()
+        requestPackageInventoryConsent()
+    }
+
+    /**
+     * Installed-app inventory is sensitive package-visibility data under Google Play policy.
+     * Explain the local use before the first scan and let the user decline.
+     */
+    private fun requestPackageInventoryConsent() {
+        val preferences = getSharedPreferences("privacy_consent", MODE_PRIVATE)
+        if (preferences.getBoolean("package_inventory_disclosure_accepted", false)) {
+            scan()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Installed-app access")
+            .setMessage(
+                "DroidConvert reads installed app names, package IDs, version details and APK file locations so you can inspect and export app packages on this device. The inventory is processed locally and is not uploaded by this feature. It does not include private app data, passwords or account contents. Android and Google Play may limit which packages are visible. Do you agree to continue?"
+            )
+            .setPositiveButton("Agree and continue") { _, _ ->
+                preferences.edit().putBoolean("package_inventory_disclosure_accepted", true).apply()
+                scan()
+            }
+            .setNegativeButton("Not now") { _, _ ->
+                busy(false, "App inventory scan not started")
+                apps = emptyList()
+                render()
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun navigation() = LinearLayout(this).apply {
