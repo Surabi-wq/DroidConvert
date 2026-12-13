@@ -10,9 +10,9 @@ Last updated: 2026-12-13
 | Visual system | Implemented: consistent spacing, cards, typography hierarchy, surfaces, borders and blue accent |
 | Light and dark appearance | Implemented: Android system theme resources plus runtime palette selection |
 | Dashboard | Implemented: detected package count, aggregate APK source size, device-volume free-space context, quick actions and truthful empty activity state |
-| Installed applications | Implemented: app icon, label, package ID, version, size, package type, search, single/split filter, name/size sorting, refresh, details dialog, analyze and export actions |
+| Installed applications | Implemented: app icon, label, package ID, version, size, package type, search, single/split filter, name/size sorting, refresh, details dialog, analyze/export actions, checkbox multi-selection, select-visible and clear-selection controls |
 | Compatibility Analyzer | Implemented: package selection and detailed findings/evidence dialog using the existing analyzer; static-only limitation is disclosed |
-| Export feedback | Implemented: busy indicator, status line, success/error dialog, Android document picker and existing read-back verification |
+| Export feedback | Implemented: busy indicator, status line, success/error dialog, Android document picker, single-export read-back verification and batch-export progress/result feedback |
 | Application details | Implemented: version, version code, base APK path, split component names/sizes, aggregate source size and detected native ABIs |
 | Inventory controls | Implemented: manual refresh, search, package-type filter and sort order; filter state remains in memory while the Activity is alive |
 | Settings and capability disclosure | Implemented: theme behavior, export verification and explicit disclosure of unavailable features |
@@ -34,7 +34,7 @@ Last updated: 2026-12-13
 | Base and split APK detection | Implemented from PackageManager source paths |
 | Native ABI discovery | Implemented by inspecting APK ZIP library paths |
 | Single APK export | SAF Create Document UI; streamed copy; SHA-256 and read-back verification |
-| Split APK export | SAF Create Document UI; APKS-style ZIP retains base and split APK bytes, then verifies component hashes and manifest after reading destination back |
+| Split APK export | SAF Create Document UI; APKS-style ZIP retains base and split APK bytes, then verifies component hashes and manifest after reading destination back |\n| Multi-application batch export | Implemented: select multiple installed packages and export one ZIP with per-package folders, original base/split APK bytes, JSON manifest, streamed SHA-256 generation and read-back verification |
 | APK signature verification | Not implemented; exported APK bytes are not modified |
 | Compatibility analysis | Static analyzer integrated into UI; reads minSdk, required features, APK native ABIs, Android API, device features and Google Play Services availability. This is not a full runtime/emulator prediction |
 
@@ -52,4 +52,4 @@ Last updated: 2026-12-13
 
 A CI run marked successful proves only that the configured build and automated tests completed for that commit. It does not prove runtime behavior on physical devices, accessibility compliance or responsive behavior across all screen sizes. UI instrumentation, physical-device and integration evidence are still required before calling the UI production-ready.
 
-No APK release artifact is being generated as part of this UI/UX maturation task. The current phase adds application details, inventory controls, searchable/filterable local export history with a best-effort open-file action, and accessibility improvements; persistent multi-selection, batch export, progress cancellation and a full conversion workflow remain separate engineering tasks.
+No APK release artifact is being generated as part of this UI/UX maturation task. The current phase adds application details, inventory controls, searchable/filterable local export history with a best-effort open-file action, and accessibility improvements; progress cancellation and a full conversion workflow remain separate engineering tasks.
