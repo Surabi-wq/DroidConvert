@@ -45,7 +45,7 @@ Use the real Android application ID shown by DroidConvert, not the display name.
 ## Security and scope
 
 - APK bytes are not modified, merged, resigned, or patched.
-- APKS ZIP entries are restricted to the expected base/split paths; unlisted entries and digest mismatches are rejected.
+- APKS ZIP entries are restricted to the expected base/split paths; duplicate entries, unlisted entries, invalid digests, oversized components, size/hash mismatches and split sets without base.apk are rejected. Package IDs are validated before ADB operations.
 - Temporary extracted files are deleted after the install attempt.
 - Private app sandbox data is not exported.
 - The Windows EXE requires Android SDK/Emulator components installed separately and is not a native Windows reimplementation of the Android app.
