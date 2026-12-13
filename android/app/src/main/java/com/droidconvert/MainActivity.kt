@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                 val message = if (item.isSplitPackage) {
                     val inputs = item.allApkPaths.mapIndexed { i, path -> ApkArchiveInput(if (i == 0) "base" else File(path).nameWithoutExtension, File(path)) }
                     val receipt = contentResolver.openOutputStream(uri)?.use { ApksArchiveBuilder.write(inputs, it, control) } ?: error("Cannot open destination")
+                    control.report(receipt.bytesWritten, receipt.bytesWritten, "Verifying saved split archive")
                     val result = contentResolver.openInputStream(uri)?.use { ApksArchiveVerifier.verify(it, receipt) } ?: error("Cannot verify destination")
                     check(result.verifiedComponents == inputs.size)
                     "Verified ${result.verifiedComponents} APK components."
@@ -299,11 +300,11 @@ class MainActivity : ComponentActivity() {
         }
         page.addView(search)
         val filters = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("All outcomes", "Completed", "Failed"))
-            setSelection(listOf("All", "Completed", "Failed").indexOf(historyFilter).coerceAtLeast(0))
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("All outcomes", "Completed", "Failed", "Cancelled"))
+            setSelection(listOf("All", "Completed", "Failed", "Cancelled").indexOf(historyFilter).coerceAtLeast(0))
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { historyFilter = listOf("All", "Completed", "Failed")[position]; renderHistoryRows() }
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { historyFilter = listOf("All", "Completed", "Failed", "Cancelled")[position]; renderHistoryRows() }
             }
         }
         page.addView(filters)
@@ -322,7 +323,8 @@ class MainActivity : ComponentActivity() {
         val entries = readHistory()
         val matching = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }.filter { item ->
             val success = item.optBoolean("success", false)
-            val outcomeMatches = historyFilter == "All" || (historyFilter == "Completed" && success) || (historyFilter == "Failed" && !success)
+            val outcome = item.optString("outcome", if (success) "completed" else "failed")
+            val outcomeMatches = historyFilter == "All" || (historyFilter == "Completed" && success) || (historyFilter == "Failed" && outcome == "failed") || (historyFilter == "Cancelled" && outcome == "cancelled")
             outcomeMatches && item.optString("fileName").contains(historyQuery, ignoreCase = true)
         }.reversed()
         if (matching.isEmpty()) { rows.addView(card("No matching export records", "Adjust the search or outcome filter.", "Cancelled document-picker operations are not recorded as export attempts.")); return }
@@ -332,7 +334,7 @@ class MainActivity : ComponentActivity() {
             val fileName = item.optString("fileName", "Export")
             val c = columnCard()
             c.addView(text(fileName, 14f, true, ink))
-            c.addView(text(if (success) "Completed" else "Failed", 12f, true, if (success) Color.rgb(35, 150, 105) else Color.rgb(205, 75, 75)))
+            c.addView(text(when (outcome) { "cancelled" -> "Cancelled"; "completed" -> "Completed"; else -> "Failed" }, 12f, true, when (outcome) { "cancelled" -> muted; "completed" -> Color.rgb(35, 150, 105); else -> Color.rgb(205, 75, 75) }))
             c.addView(text(stamp, 11f, false, muted)); c.addView(text(item.optString("message"), 11f, false, muted))
             if (success) c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
             rows.addView(c); rows.addView(space(9))
@@ -351,12 +353,13 @@ class MainActivity : ComponentActivity() {
     private fun readHistory(): org.json.JSONArray = runCatching {
         org.json.JSONArray(getSharedPreferences("export_history", MODE_PRIVATE).getString("entries", "[]"))
     }.getOrElse { org.json.JSONArray() }
-    private fun addHistory(fileName: String, uri: String, success: Boolean, message: String) {
+    private fun addHistory(fileName: String, uri: String, success: Boolean, message: String, outcome: String = if (success) "completed" else "failed") {
         val entries = readHistory()
         entries.put(org.json.JSONObject().apply {
             put("fileName", fileName)
             put("destination", uri)
             put("success", success)
+            put("outcome", outcome)
             put("message", message)
             put("timestamp", System.currentTimeMillis())
         })
