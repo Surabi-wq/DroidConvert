@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.droidconvert.core.*
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.CancellationException
 
 class MainActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -22,6 +23,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var page: LinearLayout
     private lateinit var progress: ProgressBar
     private lateinit var status: TextView
+    private lateinit var cancelExportButton: Button
+    @Volatile private var activeExportControl: ExportControl? = null
     private var selected: InstalledPackage? = null
     private var apps: List<InstalledPackage> = emptyList()
     private var current = "Home"
@@ -47,24 +50,28 @@ class MainActivity : ComponentActivity() {
         val outputName = pendingOutputName
         if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
         runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-        busy(true, "Exporting ${item.label}…")
+        val control = newExportControl()
+        activeExportControl = control
+        showExportProgress("Preparing export…")
         worker.execute {
             try {
                 val message = if (item.isSplitPackage) {
                     val inputs = item.allApkPaths.mapIndexed { i, path -> ApkArchiveInput(if (i == 0) "base" else File(path).nameWithoutExtension, File(path)) }
-                    val receipt = contentResolver.openOutputStream(uri)?.use { ApksArchiveBuilder.write(inputs, it) } ?: error("Cannot open destination")
+                    val receipt = contentResolver.openOutputStream(uri)?.use { ApksArchiveBuilder.write(inputs, it, control) } ?: error("Cannot open destination")
                     val result = contentResolver.openInputStream(uri)?.use { ApksArchiveVerifier.verify(it, receipt) } ?: error("Cannot verify destination")
                     check(result.verifiedComponents == inputs.size)
                     "Verified ${result.verifiedComponents} APK components."
                 } else {
-                    val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver)
+                    val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver, control)
                     "Verified ${formatBytes(result.bytes)} · SHA-256 checked."
                 }
                 addHistory(outputName, uri.toString(), true, message)
-                runOnUiThread { busy(false, "Export complete"); message("Export complete", message) }
+                runOnUiThread { activeExportControl = null; busy(false, "Export complete"); message("Export complete", message) }
             } catch (e: Exception) {
-                addHistory(outputName, uri.toString(), false, e.message ?: "Choose another destination.")
-                runOnUiThread { busy(false, "Export failed"); message("Export failed", e.message ?: "Choose another destination.") }
+                val cancelled = e is CancellationException
+                if (cancelled) deletePartialDestination(uri)
+                addHistory(outputName, uri.toString(), false, e.message ?: "Export failed.", if (cancelled) "cancelled" else "failed")
+                runOnUiThread { activeExportControl = null; busy(false, if (cancelled) "Export cancelled" else "Export failed"); message(if (cancelled) "Export cancelled" else "Export failed", e.message ?: "Choose another destination.") }
             }
         }
     }
@@ -74,21 +81,26 @@ class MainActivity : ComponentActivity() {
         val outputName = pendingBatchOutputName
         if (uri == null || batch.isEmpty()) { busy(false, "Batch export cancelled"); return@registerForActivityResult }
         runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-        busy(true, "Preparing batch export…")
+        val control = newExportControl()
+        activeExportControl = control
+        showExportProgress("Preparing batch export…")
         worker.execute {
             try {
                 val inputs = batch.map { item -> BatchApkPackage(item.packageName, item.label, item.allApkPaths.map(::File)) }
-                val receipt = contentResolver.openOutputStream(uri)?.use { BatchApkArchiveBuilder.write(inputs, it) } ?: error("Cannot open the selected destination")
+                val receipt = contentResolver.openOutputStream(uri)?.use { BatchApkArchiveBuilder.write(inputs, it, control) } ?: error("Cannot open the selected destination")
+                control.report(receipt.bytesWritten, receipt.bytesWritten, "Verifying saved batch archive")
                 val verified = contentResolver.openInputStream(uri)?.use { BatchApkArchiveVerifier.verify(it, receipt) } ?: error("Cannot read the saved archive for verification")
                 check(verified.verifiedApplications == batch.size)
                 check(verified.verifiedComponents == receipt.componentCount)
                 check(verified.verifiedBytes == receipt.bytesWritten)
                 val summary = "Verified ${verified.verifiedApplications} apps, ${verified.verifiedComponents} APK components · ${formatBytes(verified.verifiedBytes)} · SHA-256 checked."
                 addHistory(outputName, uri.toString(), true, summary)
-                runOnUiThread { selectedPackageNames.clear(); busy(false, "Batch export complete"); render(); message("Batch export complete", summary) }
+                runOnUiThread { activeExportControl = null; selectedPackageNames.clear(); busy(false, "Batch export complete"); render(); message("Batch export complete", summary) }
             } catch (e: Exception) {
-                addHistory(outputName, uri.toString(), false, e.message ?: "Batch export failed.")
-                runOnUiThread { busy(false, "Batch export failed"); message("Batch export failed", e.message ?: "Choose another destination.") }
+                val cancelled = e is CancellationException
+                if (cancelled) deletePartialDestination(uri)
+                addHistory(outputName, uri.toString(), false, e.message ?: "Batch export failed.", if (cancelled) "cancelled" else "failed")
+                runOnUiThread { activeExportControl = null; busy(false, if (cancelled) "Batch export cancelled" else "Batch export failed"); message(if (cancelled) "Batch export cancelled" else "Batch export failed", e.message ?: "Choose another destination.") }
             }
         }
     }
@@ -108,6 +120,8 @@ class MainActivity : ComponentActivity() {
         root.addView(header)
         progress = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { visibility=View.GONE; isIndeterminate=true }
         root.addView(progress,LinearLayout.LayoutParams(-1,dp(3)))
+        cancelExportButton = Button(this).apply { text = "Cancel export"; isAllCaps = false; visibility = View.GONE; setOnClickListener { activeExportControl?.cancelled?.set(true); text = "Cancelling…"; isEnabled = false; status.text = "Cancellation requested; stopping safely…" } }
+        root.addView(cancelExportButton, LinearLayout.LayoutParams(-1, dp(44)))
         val scroll = ScrollView(this).apply { clipToPadding=false }
         page = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(20),dp(18),dp(26)) }
         scroll.addView(page)
@@ -378,7 +392,30 @@ class MainActivity : ComponentActivity() {
             } catch(e:Exception){runOnUiThread{busy(false,"Analysis unavailable");message("Analysis unavailable",e.message ?: "Try again.")}}
         }
     }
-    private fun busy(value:Boolean,message:String="Ready"){progress.visibility=if(value) View.VISIBLE else View.GONE;progress.contentDescription=message;status.text=message;status.announceForAccessibility(message)}
+    private fun newExportControl(): ExportControl = ExportControl { completed, total, phase ->
+        runOnUiThread {
+            progress.isIndeterminate = false
+            progress.max = 1000
+            progress.progress = if (total <= 0L) 0 else ((completed.coerceAtMost(total) * 1000L) / total).toInt()
+            val percent = if (total <= 0L) 0 else ((completed.coerceAtMost(total) * 100L) / total).toInt()
+            status.text = "$phase · $percent% (" + formatBytes(completed) + " / " + formatBytes(total) + ")"
+            progress.contentDescription = status.text
+        }
+    }
+    private fun showExportProgress(label: String) {
+        progress.visibility = View.VISIBLE; progress.isIndeterminate = false; progress.max = 1000; progress.progress = 0
+        cancelExportButton.visibility = View.VISIBLE; cancelExportButton.isEnabled = true; cancelExportButton.text = "Cancel export"
+        status.text = label; status.announceForAccessibility(label)
+    }
+    private fun deletePartialDestination(uri: android.net.Uri) {
+        runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
+            .recoverCatching { contentResolver.delete(uri, null, null) }
+    }
+    private fun busy(value:Boolean,message:String="Ready"){
+        progress.visibility=if(value) View.VISIBLE else View.GONE
+        if (!value) { progress.isIndeterminate = true; cancelExportButton.visibility = View.GONE; cancelExportButton.isEnabled = true; activeExportControl = null }
+        progress.contentDescription=message;status.text=message;status.announceForAccessibility(message)
+    }
     private fun heading(title:String,subtitle:String){page.addView(text(title,25f,true,ink));page.addView(text(subtitle,13f,false,muted).apply{setPadding(0,dp(5),0,dp(18))})}
     private fun section(value:String){page.addView(text(value,16f,true,ink).apply{setPadding(0,dp(20),0,dp(10))})}
     private fun stat(title:String,value:String,foot:String)=columnCard().apply{addView(text(title,9f,true,muted));addView(text(value,22f,true,accent).apply{setPadding(0,dp(8),0,dp(4))});addView(text(foot,10f,false,muted))}
