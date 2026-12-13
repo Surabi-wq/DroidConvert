@@ -49,6 +49,17 @@ Last updated: 2026-12-13
 | Windows EXE distribution | CI publishes a branded self-contained WPF desktop extractor as `DroidConvert.exe`; accepts APK/APKS/APKM/XAPK/ZIP, drag-and-drop, multi-file extraction, progress and cancellation. A separate CLI EXE bridges ADB/Android Emulator installation; runtime emulator test still requires an installed SDK/AVD |
 | Native Windows porting | Not implemented; Android APK code cannot be mechanically converted into a native Windows EXE/DLL. The Windows desktop EXE is a separate extractor application; Android native `.so` libraries remain Android binaries |
 
+## Universal APK generation
+
+| Feature | Status |
+|---|---|
+| Windows AAB input | Implemented: .aab accepted by package queue and validated for BundleConfig.pb and base manifest |
+| Universal APK build | Implemented: invokes official bundletool with --mode=universal, extracts universal.apk from the temporary APK set |
+| Output validation | Implemented: requires AndroidManifest.xml and DEX bytecode before publishing; temporary output is removed on cancellation/failure |
+| Installed split APK reverse-merge | Not implemented and not claimed: installed split outputs do not provide a reliable reversible path to the original universal package |
+| Publisher signing identity | Not implemented: current build uses bundletool default debug signing when no keystore is supplied; output cannot update the Play-signed app |
+| Runtime/device validation | Pending: CI build is not proof of install/runtime compatibility |
+
 ## Verification policy
 
 A CI run marked successful proves only that the configured build and automated tests completed for that commit. It does not prove runtime behavior on physical devices, accessibility compliance or responsive behavior across all screen sizes. UI instrumentation, physical-device and integration evidence are still required before calling the UI production-ready.
