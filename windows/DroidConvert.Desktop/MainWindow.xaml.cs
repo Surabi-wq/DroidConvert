@@ -71,7 +71,7 @@ public partial class MainWindow : Window
         {
             using var archive = ZipFile.OpenRead(selected.FullPath);
             var entries = archive.Entries;
-            var names = entries.Select(entry => entry.FullName.Replace('\\\\', '/')).ToList();
+            var names = entries.Select(entry => entry.FullName.Replace('\\', '/')).ToList();
             var dexFiles = names.Where(name => System.Text.RegularExpressions.Regex.IsMatch(name, @"(^|/)classes(\\d*)\\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)).OrderBy(name => name).ToList();
             var nativeLibraries = names.Where(name => name.StartsWith("lib/", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".so", StringComparison.OrdinalIgnoreCase)).ToList();
             var abis = nativeLibraries.Select(name => name.Split('/').ElementAtOrDefault(1)).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value).ToList();
