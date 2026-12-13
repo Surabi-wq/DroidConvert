@@ -93,7 +93,10 @@ public partial class MainWindow : Window
             {
                 token.ThrowIfCancellationRequested();
                 var target = Path.Combine(_lastOutput, SafeFolderName(file.Name));
-                Directory.CreateDirectory(target);
+                var suffix = 2;
+                while (Directory.Exists(target)) target = Path.Combine(_lastOutput, SafeFolderName(file.Name) + "_" + suffix++);
+                var staging = target + ".partial-" + Guid.NewGuid().ToString("N");
+                Directory.CreateDirectory(staging);
                 var localBase = done;
                 var progress = new Progress<(long Current, string Label)>(p =>
                 {
@@ -101,7 +104,18 @@ public partial class MainWindow : Window
                     WorkProgress.Value = total == 0 ? 0 : current * 100d / total;
                     StatusText.Text = p.Label;
                 });
-                var extracted = await Task.Run(() => ExtractArchive(file.FullPath, target, token, progress), token);
+                long extracted;
+                try
+                {
+                    extracted = await Task.Run(() => ExtractArchive(file.FullPath, staging, token, progress), token);
+                    token.ThrowIfCancellationRequested();
+                    Directory.Move(staging, target);
+                }
+                catch
+                {
+                    try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch { }
+                    throw;
+                }
                 done += file.ExpandedLength;
                 WorkProgress.Value = total == 0 ? 100 : done * 100d / total;
                 StatusText.Text = $"Extracted {file.Name} · {extracted:N0} entries";
