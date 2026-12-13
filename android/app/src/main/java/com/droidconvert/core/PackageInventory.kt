@@ -7,7 +7,17 @@ import java.io.File
 import java.util.zip.ZipFile
 
 class PackageInventory(context: Context) {
-    private val packageManager = context.packageManager
+    private val appContext = context.applicationContext
+    private val packageManager = appContext.packageManager
+
+    /**
+     * On Android 11+, the platform filters package queries unless broad visibility
+     * is granted or a package matches a declared <queries> entry.
+     */
+    fun hasBroadPackageVisibility(): Boolean =
+        Build.VERSION.SDK_INT < 30 ||
+            appContext.checkSelfPermission(android.Manifest.permission.QUERY_ALL_PACKAGES) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
 
     @Suppress("DEPRECATION")
     fun listInstalledPackages(): List<InstalledPackage> {
@@ -50,13 +60,17 @@ class PackageInventory(context: Context) {
     private fun detectNativeAbis(apkPaths: List<String>): Set<String> {
         val abis = linkedSetOf<String>()
         apkPaths.forEach { path ->
-            ZipFile(path).use { zip ->
-                val entries = zip.entries()
-                while (entries.hasMoreElements()) {
-                    val name = entries.nextElement().name
-                    if (name.startsWith("lib/")) {
-                        val parts = name.split('/')
-                        if (parts.size >= 3 && parts[2].endsWith(".so")) abis += parts[1]
+            // ABI inspection is advisory. A damaged or temporarily unreadable split must
+            // not hide an otherwise installed package from the inventory.
+            runCatching {
+                ZipFile(path).use { zip ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val name = entries.nextElement().name
+                        if (name.startsWith("lib/")) {
+                            val parts = name.split('/')
+                            if (parts.size >= 3 && parts[2].endsWith(".so")) abis += parts[1]
+                        }
                     }
                 }
             }
