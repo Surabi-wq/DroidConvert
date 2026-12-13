@@ -59,6 +59,82 @@ public partial class MainWindow : Window
         if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) AddPaths(paths);
     }
 
+    private void InspectSelected_Click(object sender, RoutedEventArgs e)
+    {
+        if (FilesList.SelectedItems.Count != 1 || FilesList.SelectedItem is not QueuedFile selected)
+        {
+            MessageBox.Show(this, "Select exactly one archive to inspect.", "DroidConvert Inspector", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        try
+        {
+            using var archive = ZipFile.OpenRead(selected.FullPath);
+            var entries = archive.Entries;
+            var names = entries.Select(entry => entry.FullName.Replace('\\\\', '/')).ToList();
+            var dexFiles = names.Where(name => System.Text.RegularExpressions.Regex.IsMatch(name, @"(^|/)classes(\\d*)\\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)).OrderBy(name => name).ToList();
+            var nativeLibraries = names.Where(name => name.StartsWith("lib/", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".so", StringComparison.OrdinalIgnoreCase)).ToList();
+            var abis = nativeLibraries.Select(name => name.Split('/').ElementAtOrDefault(1)).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value).ToList();
+            var nestedPackages = names.Where(name => name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)).ToList();
+            var certFiles = names.Where(name => name.StartsWith("META-INF/", StringComparison.OrdinalIgnoreCase) &&
+                (name.EndsWith(".RSA", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".DSA", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".EC", StringComparison.OrdinalIgnoreCase))).ToList();
+            var manifest = names.FirstOrDefault(name => name.Equals("AndroidManifest.xml", StringComparison.OrdinalIgnoreCase));
+            var isApk = Path.GetExtension(selected.FullPath).Equals(".apk", StringComparison.OrdinalIgnoreCase);
+            var signingBlock = isApk && HasApkSigningBlock(selected.FullPath);
+            var lines = new List<string>
+            {
+                "PACKAGE STRUCTURE REPORT",
+                "",
+                $"File: {selected.Name}",
+                $"Archive type: {Path.GetExtension(selected.FullPath).Trim('.').ToUpperInvariant()}",
+                $"Entries: {entries.Count:N0}",
+                $"Expanded size: {entries.Sum(entry => entry.Length):N0} bytes",
+                $"Android manifest: {(manifest is null ? "Not found" : "Present (binary XML may require Android tooling to decode)")}",
+                $"DEX bytecode files: {dexFiles.Count}",
+                dexFiles.Count == 0 ? "  None detected" : "  " + string.Join(", ", dexFiles),
+                $"Native libraries: {nativeLibraries.Count}",
+                $"ABIs: {(abis.Count == 0 ? "None detected" : string.Join(", ", abis))}",
+                $"Nested APK files: {nestedPackages.Count}",
+                nestedPackages.Count == 0 ? "  None detected" : "  " + string.Join(", ", nestedPackages.Take(20)),
+                $"Legacy META-INF certificate files: {certFiles.Count}",
+                certFiles.Count == 0 ? "  None detected" : "  " + string.Join(", ", certFiles),
+                $"APK Signing Block: {(isApk ? (signingBlock ? "Present (presence only; signature not cryptographically verified)" : "Not detected") : "Not checked for this container format")}",
+                "",
+                "This report inspects archive structure only. It does not decode AndroidManifest.xml, verify signer identity, validate certificate trust, or prove that the package can run on a device."
+            };
+            MessageBox.Show(this, string.Join(Environment.NewLine, lines), "DroidConvert · Package Inspector", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Could not inspect this archive: " + ex.Message, "DroidConvert Inspector", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private static bool HasApkSigningBlock(string apkPath)
+    {
+        const int maxEocdSearch = 65_557;
+        byte[] signature = { 0x50, 0x4b, 0x05, 0x06 };
+        byte[] magic = System.Text.Encoding.ASCII.GetBytes("APK Sig Block 42");
+        using var stream = new FileStream(apkPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var length = stream.Length;
+        if (length < 22) return false;
+        var searchLength = (int)Math.Min(length, maxEocdSearch);
+        var tail = new byte[searchLength];
+        stream.Position = length - searchLength;
+        stream.ReadExactly(tail);
+        var eocd = -1;
+        for (var i = tail.Length - 22; i >= 0; i--)
+        {
+            if (tail.AsSpan(i, 4).SequenceEqual(signature)) { eocd = i; break; }
+        }
+        if (eocd < 0 || eocd + 20 > tail.Length) return false;
+        var centralDirectoryOffset = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(eocd + 16, 4));
+        if (centralDirectoryOffset < 16 || centralDirectoryOffset > length) return false;
+        stream.Position = centralDirectoryOffset - 16;
+        Span<byte> foundMagic = stackalloc byte[16];
+        return stream.Read(foundMagic) == 16 && foundMagic.SequenceEqual(magic);
+    }
+
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
         foreach (QueuedFile item in FilesList.SelectedItems.Cast<QueuedFile>().ToList()) _files.Remove(item);
@@ -164,11 +240,15 @@ public partial class MainWindow : Window
                 token.ThrowIfCancellationRequested();
                 stream.Write(buffer, 0, n);
                 written += n;
+                if (written > total) throw new InvalidDataException("Archive data exceeded its declared expanded size.");
                 progress.Report((written, $"Extracting {Path.GetFileName(normalized)} · {written:N0}/{total:N0} bytes"));
                 if (written > 16L * 1024 * 1024 * 1024) throw new InvalidDataException("Archive exceeded extraction safety limit.");
             }
+            if (new FileInfo(output).Length != entry.Length)
+                throw new InvalidDataException("Extracted entry size did not match the archive directory: " + normalized);
             count++;
         }
+        if (written != total) throw new InvalidDataException("Extracted byte count did not match the archive's declared expanded size.");
         return count;
     }
 
