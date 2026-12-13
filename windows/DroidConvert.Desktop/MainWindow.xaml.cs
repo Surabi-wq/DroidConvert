@@ -140,9 +140,16 @@ public partial class MainWindow : Window
     {
         string bundlePath;
         if (FilesList.SelectedItems.Count == 1 && FilesList.SelectedItem is QueuedFile selected &&
-            Path.GetExtension(selected.FullPath).Equals(".aab", StringComparison.OrdinalIgnoreCase))
+            !Path.GetExtension(selected.FullPath).Equals(".aab", StringComparison.OrdinalIgnoreCase))
         {
-            bundlePath = selected.FullPath;
+            MessageBox.Show(this,
+                "An installed split set or .apks/.apkm/.xapk archive cannot be losslessly reversed into the original universal APK. Select the original publisher/build .aab file instead. DroidConvert will not fabricate a merged APK from unrelated ZIP entries.",
+                "Original AAB required", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (FilesList.SelectedItems.Count == 1 && FilesList.SelectedItem is QueuedFile selectedBundle)
+        {
+            bundlePath = selectedBundle.FullPath;
         }
         else
         {
