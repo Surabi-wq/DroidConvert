@@ -9,10 +9,10 @@ Last updated: 2026-12-13
 | Base and split APK detection | Implemented from PackageManager source paths |
 | Native ABI discovery | Implemented by inspecting APK ZIP library paths |
 | Single APK export | SAF Create Document UI; streamed copy; SHA-256 and read-back verification |
-| Split APK export | SAF Create Document UI; APKS-style ZIP retains base and split APK bytes, then SHA-256 read-back verifies the selected destination |
-| Archive manifest and component hashes | Implemented; builder unit tests included |
+| Split APK export | SAF Create Document UI; APKS-style ZIP retains base and split APK bytes, then verifies component hashes and manifest after reading the selected destination back |
+| Archive manifest and component hashes | Implemented; builder and verifier unit tests included |
 | APK signature verification | Not implemented; exported APK bytes are not modified |
-| Compatibility analysis | Analyzer is integrated with an Analyze action; reads minSdk, declared required features, installed native ABIs, Android API, device features and Google Play Services availability. Unknown declarations remain unknown; this is not a full emulator prediction |
+| Compatibility analysis | Analyzer is integrated with an Analyze action; reads minSdk, declared required features, APK native ABIs, Android API, device features and Google Play Services availability. Unknown declarations remain unknown; this is not a full emulator prediction; decision tests included |
 | User-selected document/media export and backup history | Not implemented |
 | Windows ADB runtime bridge | .NET 8 CLI source implemented; Windows CI build check configured |
 | Emulator provisioning and runtime configuration UI | Not implemented |
