@@ -430,14 +430,38 @@ class MainActivity : ComponentActivity() {
         heading("Settings","Preferences and capability information.")
         info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
         info("Export verification","Single APK: ZIP structure and SHA-256 read-back. Split APK: component manifest, SHA-256 and archive verification.","The Install package action submits .apk or all components in .apks to Android Package Installer.")
+        val inventory = PackageInventory(this)
+        val visibility = if (inventory.hasBroadPackageVisibility()) "Broad package visibility available" else "Limited to packages visible through Android queries"
+        info("Package inventory access",visibility,"On Android 11+, complete inventory requires QUERY_ALL_PACKAGES. Google Play requires an approved Permissions Declaration for eligible core use cases; the launcher-query fallback cannot show every installed package.")
+        val installPermission = if (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) "Allowed by Android" else "Not allowed yet"
+        info("Package installation permission",installPermission,"Enable Allow from this source in Android Settings before using Install package. Android always controls the final confirmation and compatibility checks.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
         info("Version","DroidConvert 0.1.0","Application-data backup and APK repackaging are not implemented yet. Export attempt history is stored locally on this device.")
     }
     private fun scan() {
         busy(true,"Scanning installed applications…")
         worker.execute {
-            try { val found=PackageInventory(this).listInstalledPackages(); runOnUiThread{apps=found;busy(false,"${found.size} applications detected");render()} }
-            catch(e:Exception){runOnUiThread{busy(false,"Scan failed");message("Unable to scan",e.message ?: "Try again.")}}
+            try {
+                val inventory = PackageInventory(this)
+                val found = inventory.listInstalledPackages()
+                val broadVisibility = inventory.hasBroadPackageVisibility()
+                runOnUiThread {
+                    apps = found
+                    busy(false, "${found.size} applications detected" + if (broadVisibility) "" else " · limited visibility")
+                    render()
+                    if (!broadVisibility) {
+                        message(
+                            "Limited app visibility",
+                            "Android is only showing packages visible to this app. DroidConvert includes a launcher-app fallback, but a complete inventory requires QUERY_ALL_PACKAGES to be granted and approved for this app's core use in Google Play Console. This restriction cannot be bypassed by code."
+                        )
+                    }
+                }
+            } catch(e:Exception) {
+                runOnUiThread {
+                    busy(false,"Scan failed")
+                    message("Unable to scan",e.message ?: "Check package visibility access and try again.")
+                }
+            }
         }
     }
     private fun analyze(item:InstalledPackage) {
