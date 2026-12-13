@@ -11,7 +11,7 @@ data class BatchArchiveReceipt(val packageCount: Int, val componentCount: Int, v
 
 /** Packages multiple installed apps into a single ZIP without modifying APK bytes. */
 object BatchApkArchiveBuilder {
-    fun write(packages: List<BatchApkPackage>, destination: OutputStream): BatchArchiveReceipt {
+    fun write(packages: List<BatchApkPackage>, destination: OutputStream, control: ExportControl = ExportControl()): BatchArchiveReceipt {
         require(packages.isNotEmpty()) { "Select at least one application" }
         require(packages.map { it.packageName }.distinct().size == packages.size) { "Duplicate package IDs are not allowed" }
         packages.forEach { app ->
@@ -22,6 +22,7 @@ object BatchApkArchiveBuilder {
         val hashes = linkedMapOf<String, String>()
         val manifestApps = mutableListOf<String>()
         var total = 0L
+        val expectedBytes = packages.sumOf { app -> app.apkFiles.sumOf { it.length() } }
         ZipOutputStream(destination.buffered()).use { zip ->
             packages.sortedBy { it.packageName }.forEach { app ->
                 val components = mutableListOf<String>()
@@ -35,11 +36,13 @@ object BatchApkArchiveBuilder {
                     file.inputStream().buffered().use { input ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
+                            control.checkCancelled()
                             val count = input.read(buffer)
                             if (count < 0) break
                             zip.write(buffer, 0, count)
                             digest.update(buffer, 0, count)
                             size += count
+                            control.report(total + size, expectedBytes, "Adding ${app.packageName}/${file.name}")
                         }
                     }
                     zip.closeEntry()
@@ -50,6 +53,8 @@ object BatchApkArchiveBuilder {
                 }
                 manifestApps += """{"packageName":"${jsonEscape(app.packageName)}","label":"${jsonEscape(app.label)}","components":[${components.joinToString(",")}]}"""
             }
+            control.checkCancelled()
+            control.report(expectedBytes, expectedBytes, "Finalizing batch archive")
             zip.putNextEntry(ZipEntry("droidconvert-batch-manifest.json"))
             zip.write("""{"format":"droidconvert-batch-v1","applications":[${manifestApps.joinToString(",")}]}""".toByteArray(Charsets.UTF_8))
             zip.closeEntry()
