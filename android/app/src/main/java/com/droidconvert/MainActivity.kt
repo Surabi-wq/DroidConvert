@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
     private var current = "Home"
     private var query = ""
     private var largestFirst = false
+    private var packageFilter = "All"
     private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     private val bg get() = if (dark) Color.rgb(16,24,39) else Color.rgb(247,248,250)
     private val surface get() = if (dark) Color.rgb(27,38,56) else Color.WHITE
@@ -131,7 +132,22 @@ class MainActivity : ComponentActivity() {
                 override fun afterTextChanged(s:android.text.Editable?){}
             })
         }
-        page.addView(search,LinearLayout.LayoutParams(-1,-2))
+        val searchRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        searchRow.addView(search,LinearLayout.LayoutParams(0,-2,1f))
+        searchRow.addView(button("Refresh") { scan() })
+        page.addView(searchRow)
+        val filters=Spinner(this).apply {
+            adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,listOf("All packages","Single APK","Split APK"))
+            setSelection(listOf("All","Single APK","Split APK").indexOf(packageFilter).coerceAtLeast(0))
+            onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent:AdapterView<*>?){}
+                override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) {
+                    packageFilter=listOf("All","Single APK","Split APK")[position]
+                    renderRows()
+                }
+            }
+        }
+        page.addView(filters)
         page.addView(Button(this).apply { text=if(largestFirst) "Sort: Largest first" else "Sort: Name A–Z"; isAllCaps=false; setOnClickListener { largestFirst=!largestFirst; text=if(largestFirst) "Sort: Largest first" else "Sort: Name A–Z"; renderRows() } })
         val rows=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; tag="rows" }
         page.addView(rows); renderRows()
@@ -139,7 +155,8 @@ class MainActivity : ComponentActivity() {
     private fun renderRows() {
         val rows=page.findViewWithTag<LinearLayout>("rows") ?: return
         rows.removeAllViews()
-        val filtered=apps.filter{it.label.contains(query,true)||it.packageName.contains(query,true)}
+        val filtered=apps.filter{(it.label.contains(query,true)||it.packageName.contains(query,true)) &&
+            (packageFilter=="All" || (packageFilter=="Split APK" && it.isSplitPackage) || (packageFilter=="Single APK" && !it.isSplitPackage))}
             .let{if(largestFirst) it.sortedByDescending{p->p.totalSourceBytes} else it.sortedBy{p->p.label.lowercase()}}
         if(filtered.isEmpty()){ rows.addView(card("No matching applications","Try another name or package ID.","Packages are limited to those visible to Android.")); return }
         filtered.forEach { item ->
@@ -148,14 +165,35 @@ class MainActivity : ComponentActivity() {
             row.addView(ImageView(this).apply{setImageDrawable(packageManager.getApplicationIcon(item.packageName));layoutParams=LinearLayout.LayoutParams(dp(44),dp(44));contentDescription="Application icon"})
             val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),0,0,0)}
             details.addView(text(item.label,15f,true,ink))
-            details.addView(text("${formatBytes(item.totalSourceBytes)} · ${if(item.isSplitPackage) "Split APK" else "Single APK"}",12f,false,muted))
-            details.addView(text(item.packageName,10f,false,muted))
+            details.addView(text("Version ${item.versionName ?: "Unknown"} · ${formatBytes(item.totalSourceBytes)}",12f,false,muted))
+            details.addView(text("${if(item.isSplitPackage) "Split APK" else "Single APK"} · ${item.packageName}",10f,false,muted))
             row.addView(details,LinearLayout.LayoutParams(0,-2,1f)); c.addView(row)
             val actions=LinearLayout(this).apply{gravity=Gravity.END}
+            actions.addView(button("Details"){showDetails(item)})
             actions.addView(button("Analyze"){analyze(item)})
             actions.addView(button("Export"){selected=item;savePackage.launch(item.packageName.replace('.','_')+if(item.isSplitPackage) ".apks" else ".apk")})
             c.addView(actions); rows.addView(c); rows.addView(space(9))
         }
+    }
+    private fun showDetails(item: InstalledPackage) {
+        val splitDetails = if (item.splitApkPaths.isEmpty()) "None" else item.splitApkPaths.mapIndexed { index, path ->
+            "${index + 1}. ${File(path).name} · ${formatBytes(File(path).length())}"
+        }.joinToString("\n")
+        val details = buildString {
+            append("Application: ").append(item.label)
+            append("\nPackage: ").append(item.packageName)
+            append("\nVersion: ").append(item.versionName ?: "Unknown")
+            append("\nVersion code: ").append(item.versionCode)
+            append("\nPackage layout: ").append(if (item.isSplitPackage) "Base + ${item.splitApkPaths.size} split APK(s)" else "Single APK")
+            append("\nTotal source size: ").append(formatBytes(item.totalSourceBytes))
+            append("\n\nBase APK\n").append(item.baseApkPath)
+            append("\n\nSplit components\n").append(splitDetails)
+            append("\n\nNative ABIs\n").append(item.nativeAbis.sorted().ifEmpty { listOf("No native libraries detected") }.joinToString(", "))
+        }
+        AlertDialog.Builder(this).setTitle("Application details").setMessage(details)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Analyze") { _, _ -> analyze(item) }
+            .show()
     }
     private fun analyzePage() {
         heading("Compatibility analyzer","Static checks of APK requirements against this device. This is not a guarantee of runtime behavior.")
