@@ -7,7 +7,8 @@ data class InstalledPackage(
     val versionCode: Long,
     val baseApkPath: String,
     val splitApkPaths: List<String>,
-    val totalSourceBytes: Long
+    val totalSourceBytes: Long,
+    val nativeAbis: Set<String>
 ) {
     val isSplitPackage: Boolean get() = splitApkPaths.isNotEmpty()
     val allApkPaths: List<String> get() = listOf(baseApkPath) + splitApkPaths
