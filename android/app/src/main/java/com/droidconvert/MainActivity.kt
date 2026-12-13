@@ -389,7 +389,12 @@ class MainActivity : ComponentActivity() {
             c.addView(text(stamp, 11f, false, muted)); c.addView(text(item.optString("message"), 11f, false, muted))
             if (success) {
                 if (fileName.endsWith(".apk", true)) {
-                    c.addView(button("Install APK") { installExportedFile(item.optString("destination"), fileName) })
+                    val baseOnly = item.optString("message").contains("base APK only", ignoreCase = true)
+                    if (baseOnly) {
+                        c.addView(text("Base APK only · not a complete install package", 11f, true, Color.rgb(205, 145, 45)))
+                    } else {
+                        c.addView(button("Install APK") { installExportedFile(item.optString("destination"), fileName) })
+                    }
                 }
                 c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
             }
