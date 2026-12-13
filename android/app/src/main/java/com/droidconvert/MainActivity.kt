@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.droidconvert.core.ApkArchiveInput
 import com.droidconvert.core.ApksArchiveBuilder
+import com.droidconvert.core.ApksArchiveVerifier
 import com.droidconvert.core.ApkExporter
 import com.droidconvert.core.CompatibilityInspector
 import com.droidconvert.core.InstalledPackage
@@ -37,9 +38,13 @@ class MainActivity : ComponentActivity() {
                     val inputs = item.allApkPaths.mapIndexed { index, path ->
                         ApkArchiveInput(if (index == 0) "base" else File(path).nameWithoutExtension, File(path))
                     }
-                    contentResolver.openOutputStream(uri)?.use { ApksArchiveBuilder.write(inputs, it) }
+                    val receipt = contentResolver.openOutputStream(uri)?.use { ApksArchiveBuilder.write(inputs, it) }
                         ?: error("Could not open selected destination")
-                    "Exported ${inputs.size} APK components in an APKS-style ZIP container."
+                    val verification = contentResolver.openInputStream(uri)?.use {
+                        ApksArchiveVerifier.verify(it, receipt)
+                    } ?: error("Unable to reopen exported archive for verification")
+                    check(verification.verifiedComponents == inputs.size) { "Not all APK components were verified" }
+                    "Verified export: ${verification.verifiedComponents} APK components, ${verification.verifiedBytes} source bytes."
                 } else {
                     val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver)
                     "Exported ${result.bytes} bytes. SHA-256: ${result.sha256}"
