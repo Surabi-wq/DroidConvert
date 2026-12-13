@@ -17,7 +17,7 @@ object BatchApkArchiveBuilder {
         packages.forEach { app ->
             require(app.packageName.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))) { "Invalid package ID: ${app.packageName}" }
             require(app.apkFiles.isNotEmpty()) { "Application ${app.packageName} has no APK components" }
-            require(app.apkFiles.all { it.isFile && it.canRead() }) { "An APK component for ${app.packageName} is unreadable" }
+            app.apkFiles.forEachIndexed { index, file -> ApkSourceValidator.validate(file, requireManifest = index == 0) }
         }
         val hashes = linkedMapOf<String, String>()
         val manifestApps = mutableListOf<String>()
