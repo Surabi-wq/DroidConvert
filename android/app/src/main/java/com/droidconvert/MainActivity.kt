@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
         selectionActions.addView(button("Export selected (0)") { startBatchExport() }.apply { tag = "batch_export_button" })
         selectionBar.addView(selectionActions)
         page.addView(selectionBar)
+        updateBatchSelectionUi()
         val rows=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; tag="rows" }
         page.addView(rows); renderRows()
     }
