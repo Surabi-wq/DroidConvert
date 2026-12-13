@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
         gravity=Gravity.CENTER; setPadding(dp(4),dp(5),dp(4),dp(5)); setBackgroundColor(surface)
         listOf("Home","Apps","Analyze","Settings").forEach { name ->
             addView(Button(this@MainActivity).apply {
-                text=name; textSize=11f; isAllCaps=false; minHeight=dp(44)
+                text=name; textSize=11f; isAllCaps=false; minHeight=dp(48); isSelected=current==name; contentDescription="$name tab"
                 setTextColor(if(current==name) accent else muted); setBackgroundColor(Color.TRANSPARENT)
                 setOnClickListener { current=name; render() }
             },LinearLayout.LayoutParams(0,dp(48),1f))
@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity() {
         filtered.forEach { item ->
             val c=columnCard()
             val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
-            row.addView(ImageView(this).apply{setImageDrawable(packageManager.getApplicationIcon(item.packageName));layoutParams=LinearLayout.LayoutParams(dp(44),dp(44));contentDescription="Application icon"})
+            row.addView(ImageView(this).apply{setImageDrawable(packageManager.getApplicationIcon(item.packageName));layoutParams=LinearLayout.LayoutParams(dp(44),dp(44));contentDescription="${item.label} application icon"})
             val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),0,0,0)}
             details.addView(text(item.label,15f,true,ink))
             details.addView(text("Version ${item.versionName ?: "Unknown"} · ${formatBytes(item.totalSourceBytes)}",12f,false,muted))
@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
             } catch(e:Exception){runOnUiThread{busy(false,"Analysis unavailable");message("Analysis unavailable",e.message ?: "Try again.")}}
         }
     }
-    private fun busy(value:Boolean,message:String="Ready"){progress.visibility=if(value) View.VISIBLE else View.GONE;status.text=message}
+    private fun busy(value:Boolean,message:String="Ready"){progress.visibility=if(value) View.VISIBLE else View.GONE;progress.contentDescription=message;status.text=message;status.announceForAccessibility(message)}
     private fun heading(title:String,subtitle:String){page.addView(text(title,25f,true,ink));page.addView(text(subtitle,13f,false,muted).apply{setPadding(0,dp(5),0,dp(18))})}
     private fun section(value:String){page.addView(text(value,16f,true,ink).apply{setPadding(0,dp(20),0,dp(10))})}
     private fun stat(title:String,value:String,foot:String)=columnCard().apply{addView(text(title,9f,true,muted));addView(text(value,22f,true,accent).apply{setPadding(0,dp(8),0,dp(4))});addView(text(foot,10f,false,muted))}
@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
     private fun card(title:String,value:String,foot:String)=columnCard().apply{addView(text(title,14f,true,ink));addView(text(value,13f,true,accent).apply{setPadding(0,dp(5),0,dp(4))});addView(text(foot,11f,false,muted))}
     private fun columnCard()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(14),dp(14),dp(14),dp(12));background=shape(surface,16,stroke);elevation=dp(1).toFloat()}
     private fun text(s:String,size:Float,bold:Boolean,color:Int)=TextView(this).apply{text=s;textSize=size;setTextColor(color);if(bold)setTypeface(typeface,Typeface.BOLD)}
-    private fun button(s:String,click:()->Unit)=Button(this).apply{text=s;textSize=12f;isAllCaps=false;minHeight=dp(40);setOnClickListener{click()}}
+    private fun button(s:String,click:()->Unit)=Button(this).apply{text=s;textSize=12f;isAllCaps=false;minHeight=dp(48);setOnClickListener{click()}}
     private fun space(h:Int)=View(this).apply{layoutParams=LinearLayout.LayoutParams(-1,dp(h))}
     private fun shape(color:Int,r:Int,border:Int?=null)=GradientDrawable().apply{setColor(color);cornerRadius=dp(r).toFloat();if(border!=null)setStroke(dp(1),border)}
     private fun message(title:String,body:String){AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("OK",null).show()}
