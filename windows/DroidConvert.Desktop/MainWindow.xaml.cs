@@ -236,6 +236,7 @@ public partial class MainWindow : Window
     {
         QueueSummary.Text = _files.Count == 0 ? "No files added" : $"{_files.Count} file(s) · {_files.Sum(x => x.Length):N0} bytes";
         ExtractButton.IsEnabled = _files.Count > 0 && _cancellation is null;
+        BuildUniversalButton.IsEnabled = _cancellation is null;
     }
 
     private async void Extract_Click(object sender, RoutedEventArgs e)
@@ -247,6 +248,7 @@ public partial class MainWindow : Window
         _cancellation = new CancellationTokenSource();
         var token = _cancellation.Token;
         ExtractButton.IsEnabled = false;
+        BuildUniversalButton.IsEnabled = false;
         CancelButton.Visibility = Visibility.Visible;
         WorkProgress.Visibility = Visibility.Visible;
         WorkProgress.IsIndeterminate = false;
