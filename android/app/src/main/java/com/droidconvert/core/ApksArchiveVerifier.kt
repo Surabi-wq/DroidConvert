@@ -1,7 +1,7 @@
 package com.droidconvert.core
 
-import android.net.Uri
 import java.io.InputStream
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
@@ -27,9 +27,15 @@ object ApksArchiveVerifier {
                     entry.name == "droidconvert-manifest.json" -> {
                         require(!manifestSeen) { "Duplicate archive manifest" }
                         manifestSeen = true
-                        val bytes = zip.readBytes()
-                        require(bytes.size <= 1024 * 1024) { "Archive manifest is unexpectedly large" }
-                        manifestText = bytes.toString(Charsets.UTF_8)
+                        val manifest = ByteArrayOutputStream()
+                        val buffer = ByteArray(8 * 1024)
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            require(manifest.size() + count <= 1024 * 1024) { "Archive manifest is unexpectedly large" }
+                            manifest.write(buffer, 0, count)
+                        }
+                        manifestText = manifest.toByteArray().toString(Charsets.UTF_8)
                     }
                     entry.name in expected.sha256ByEntry -> {
                         require(!actual.containsKey(entry.name)) { "Duplicate APK component entry" }
