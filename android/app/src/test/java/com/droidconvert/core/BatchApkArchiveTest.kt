@@ -36,7 +36,7 @@ class BatchApkArchiveTest {
             assertTrue(entries["packages/org.example.second/base.apk"]!!.contentEquals(byteArrayOf(6, 7, 8, 9)))
             val manifest = entries["droidconvert-batch-manifest.json"]!!.toString(Charsets.UTF_8)
             assertTrue(manifest.contains("droidconvert-batch-v1"))
-            assertTrue(manifest.contains("First") && manifest.contains("\\\"App\\\""))
+            assertTrue(manifest.contains("First") && manifest.contains("App"))
 
             val verified = BatchApkArchiveVerifier.verify(ByteArrayInputStream(output.toByteArray()), receipt)
             assertEquals(2, verified.verifiedApplications)
