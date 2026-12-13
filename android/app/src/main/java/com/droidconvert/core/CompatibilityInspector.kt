@@ -2,6 +2,7 @@ package com.droidconvert.core
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.pm.FeatureInfo
 import android.os.Build
 
 /**
@@ -16,15 +17,16 @@ class CompatibilityInspector(context: Context) {
         val archive = if (Build.VERSION.SDK_INT >= 33) {
             packageManager.getPackageArchiveInfo(
                 apkPath,
-                PackageManager.PackageInfoFlags.of(PackageManager.GET_META_DATA.toLong())
+                PackageManager.PackageInfoFlags.of((PackageManager.GET_META_DATA or PackageManager.GET_CONFIGURATIONS).toLong())
             )
         } else {
-            packageManager.getPackageArchiveInfo(apkPath, PackageManager.GET_META_DATA)
+            packageManager.getPackageArchiveInfo(apkPath, PackageManager.GET_META_DATA or PackageManager.GET_CONFIGURATIONS)
         } ?: error("Android could not read the APK manifest")
 
         val appInfo = archive.applicationInfo ?: error("APK application metadata is missing")
         val minSdk = appInfo.minSdkVersion.takeIf { it > 0 }
         val requiredFeatures = archive.reqFeatures
+            ?.filter { it.flags and FeatureInfo.FLAG_REQUIRED != 0 }
             ?.mapNotNull { it.name }
             ?.toSet()
 
