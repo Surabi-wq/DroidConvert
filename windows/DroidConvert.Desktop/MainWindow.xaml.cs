@@ -227,7 +227,7 @@ public partial class MainWindow : Window
 
     private static string NormalizeAndValidateEntryPath(ZipArchiveEntry entry)
     {
-        var normalized = entry.FullName.Replace('\\\\', '/');
+        var normalized = entry.FullName.Replace('\\', '/');
         if (string.IsNullOrWhiteSpace(normalized) || normalized.StartsWith('/') ||
             Path.IsPathRooted(normalized) || normalized.Contains(':'))
             throw new InvalidDataException("Unsafe archive path detected: " + entry.FullName);
