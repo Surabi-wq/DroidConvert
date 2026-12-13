@@ -44,3 +44,11 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Build Windows companion
         run: dotnet build windows/DroidConvert.Cli/DroidConvert.Cli.csproj --configuration Release
+      - name: Publish self-contained Windows emulator launcher
+        run: dotnet publish windows/DroidConvert.Cli/DroidConvert.Cli.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/windows
+      - name: Upload Windows launcher
+        uses: actions/upload-artifact@v4
+        with:
+          name: DroidConvert-Windows-Emulator-Launcher
+          path: artifacts/windows/DroidConvert.Cli.exe
+          if-no-files-found: error
