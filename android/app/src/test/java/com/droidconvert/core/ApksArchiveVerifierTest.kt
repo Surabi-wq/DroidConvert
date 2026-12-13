@@ -9,8 +9,8 @@ import java.io.File
 
 class ApksArchiveVerifierTest {
     @Test fun verifiesAllExportedComponentBytesAndManifest() {
-        val base = File.createTempFile("base", ".apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        val split = File.createTempFile("split", ".apk").apply { writeBytes(byteArrayOf(4, 5, 6, 7)) }
+        val base = ApkTestFixture.create("base")
+        val split = ApkTestFixture.create("split", manifest = false)
         try {
             val output = ByteArrayOutputStream()
             val receipt = ApksArchiveBuilder.write(
@@ -19,7 +19,7 @@ class ApksArchiveVerifierTest {
             )
             val verified = ApksArchiveVerifier.verify(ByteArrayInputStream(output.toByteArray()), receipt)
             assertEquals(2, verified.verifiedComponents)
-            assertEquals(7L, verified.verifiedBytes)
+            assertEquals(base.length() + split.length(), verified.verifiedBytes)
             assertTrue(verified.sha256ByEntry.containsKey("base.apk"))
         } finally {
             base.delete()
@@ -29,7 +29,7 @@ class ApksArchiveVerifierTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsComponentDigestMismatch() {
-        val base = File.createTempFile("base", ".apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val base = ApkTestFixture.create("base")
         try {
             val output = ByteArrayOutputStream()
             val receipt = ApksArchiveBuilder.write(listOf(ApkArchiveInput("base", base)), output)
