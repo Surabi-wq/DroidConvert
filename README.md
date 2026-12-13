@@ -4,7 +4,7 @@ Android APK inspection, byte-preserving extraction, split-package archiving, use
 
 ## Layout
 - android/: Kotlin Android application and core services.
-- windows/: Windows runtime launcher (planned scaffold).
+- windows/: Windows .NET 8 Android Emulator bridge, AVD setup script and EXE publishing workflow.
 - docs/: architecture, security boundaries, testing and implementation status.
 
 ## Platform constraints
