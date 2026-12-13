@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
     private val accent get() = if (dark) Color.rgb(125,174,255) else Color.rgb(45,105,205)
     private val stroke get() = if (dark) Color.rgb(53,66,85) else Color.rgb(229,233,239)
 
-    private val savePackage = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+    private val savePackage = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { uri ->
         val item = selected
         val outputName = pendingOutputName
         if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
@@ -55,15 +55,10 @@ class MainActivity : ComponentActivity() {
         showExportProgress("Preparing export…")
         worker.execute {
             try {
+                val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver, control)
                 val message = if (item.isSplitPackage) {
-                    val inputs = item.allApkPaths.mapIndexed { i, path -> ApkArchiveInput(if (i == 0) "base" else File(path).nameWithoutExtension, File(path)) }
-                    val receipt = contentResolver.openOutputStream(uri)?.use { ApksArchiveBuilder.write(inputs, it, control) } ?: error("Cannot open destination")
-                    control.report(receipt.bytesWritten, receipt.bytesWritten, "Verifying saved split archive")
-                    val result = contentResolver.openInputStream(uri)?.use { ApksArchiveVerifier.verify(it, receipt) } ?: error("Cannot verify destination")
-                    check(result.verifiedComponents == inputs.size)
-                    "Verified ${result.verifiedComponents} APK components."
+                    "Saved a valid base APK only (${formatBytes(result.bytes)}). This app is installed as ${item.splitApkPaths.size + 1} split APK components; the exported single APK may not install or run independently. SHA-256 read-back verified."
                 } else {
-                    val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver, control)
                     "Verified ${formatBytes(result.bytes)} · SHA-256 checked."
                 }
                 addHistory(outputName, uri.toString(), true, message)
@@ -203,7 +198,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun appPage() {
         heading("Installed applications","${apps.size} packages detected on this device.")
-        info("Export formats","Single APK → .apk  ·  Split APK → .apks","Split exports retain the original base and split components. Use Install package in Export history to install through Android.")
+        info("APK export","All exports are saved as genuine .apk files.","For split-installed apps, DroidConvert exports the valid base.apk only. Required split components cannot be merged safely into a universal standalone APK from installed files; the base APK may not install or run alone.")
         val search=EditText(this).apply {
             hint="Search app name or package ID"; setSingleLine(true); textSize=14f; setTextColor(ink); setHintTextColor(muted)
             setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface,13,stroke); setText(query)
@@ -267,7 +262,21 @@ class MainActivity : ComponentActivity() {
             val actions=LinearLayout(this).apply{gravity=Gravity.END}
             actions.addView(button("Details"){showDetails(item)})
             actions.addView(button("Analyze"){analyze(item)})
-            actions.addView(button("Export"){selected=item;pendingOutputName=packageExportFileName(item);savePackage.launch(pendingOutputName)})
+            actions.addView(button("Export APK"){
+                val startExport = {
+                    selected=item
+                    pendingOutputName=packageExportFileName(item)
+                    savePackage.launch(pendingOutputName)
+                }
+                if (item.isSplitPackage) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Export base APK only?")
+                        .setMessage("This app is installed as ${item.splitApkPaths.size + 1} APK components. DroidConvert can export the genuine base APK as a .apk file, but cannot safely combine the installed split components into one standalone APK. The exported file may not install or run by itself. Continue?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Export .apk") { _, _ -> startExport() }
+                        .show()
+                } else startExport()
+            })
             c.addView(actions); rows.addView(c); rows.addView(space(9))
         }
     }
@@ -279,8 +288,7 @@ class MainActivity : ComponentActivity() {
             .take(64)
             .ifBlank { "Application" }
         val packageId = item.packageName.replace('.', '_')
-        val extension = if (item.isSplitPackage) ".apks" else ".apk"
-        return "${label}_${packageId}$extension"
+        return "${label}_${packageId}.apk"
     }
 
     private fun visiblePackages(): List<InstalledPackage> = apps.filter {
@@ -314,6 +322,7 @@ class MainActivity : ComponentActivity() {
             append("\nTotal source size: ").append(formatBytes(item.totalSourceBytes))
             append("\n\nBase APK\n").append(item.baseApkPath)
             append("\n\nSplit components\n").append(splitDetails)
+            if (item.isSplitPackage) append("\n\nSingle-APK limitation\nThis package requires split components. Export APK saves base.apk only; it does not merge splits into a universal APK.")
             append("\n\nNative ABIs\n").append(item.nativeAbis.sorted().ifEmpty { listOf("No native libraries detected") }.joinToString(", "))
         }
         AlertDialog.Builder(this).setTitle("Application details").setMessage(details)
@@ -379,8 +388,8 @@ class MainActivity : ComponentActivity() {
             c.addView(text(when (outcome) { "cancelled" -> "Cancelled"; "completed" -> "Completed"; else -> "Failed" }, 12f, true, when (outcome) { "cancelled" -> muted; "completed" -> Color.rgb(35, 150, 105); else -> Color.rgb(205, 75, 75) }))
             c.addView(text(stamp, 11f, false, muted)); c.addView(text(item.optString("message"), 11f, false, muted))
             if (success) {
-                if (fileName.endsWith(".apk", true) || fileName.endsWith(".apks", true)) {
-                    c.addView(button("Install package") { installExportedFile(item.optString("destination"), fileName) })
+                if (fileName.endsWith(".apk", true)) {
+                    c.addView(button("Install APK") { installExportedFile(item.optString("destination"), fileName) })
                 }
                 c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
             }
@@ -457,7 +466,7 @@ class MainActivity : ComponentActivity() {
     private fun settingsPage() {
         heading("Settings","Preferences and capability information.")
         info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
-        info("Export verification","Single APK: ZIP structure and SHA-256 read-back. Split APK: component manifest, SHA-256 and archive verification.","The Install package action submits .apk or all components in .apks to Android Package Installer.")
+        info("Export verification","Every exported file is a genuine .apk validated before copying and verified after saving with SHA-256.","For split-installed apps, only the base APK is exported as a single .apk. It may not install or run without its required split components.")
         val inventory = PackageInventory(this)
         val visibility = if (inventory.hasBroadPackageVisibility()) "Broad package visibility available" else "Limited to packages visible through Android queries"
         info("Package inventory access",visibility,"On Android 11+, complete inventory requires QUERY_ALL_PACKAGES. Google Play requires an approved Permissions Declaration for eligible core use cases; the launcher-query fallback cannot show every installed package.")
