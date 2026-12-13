@@ -11,13 +11,14 @@ Last updated: 2026-12-13
 | Single APK export | SAF Create Document UI; streamed copy; SHA-256 and read-back verification |
 | Split APK export | SAF Create Document UI; streamed APKS-style ZIP container retaining base and split APK bytes |
 | Archive manifest and component hashes | Implemented; builder unit tests included |
-| APK signature and full manifest verification | Not implemented |
-| Smart compatibility analysis | Analyzer primitives and unit tests exist; APK requirement extraction and device-fact collection/UI are pending |
+| APK signature verification | Not implemented; exported APK bytes are not modified |
+| Compatibility analysis | Analyzer is integrated with an Analyze action; reads minSdk, declared required features, installed native ABIs, Android API, device features and Google Play Services availability. Unknown declarations remain unknown; this is not a full emulator prediction |
 | User-selected document/media export and backup history | Not implemented |
 | Windows ADB runtime bridge | .NET 8 CLI source implemented; Windows CI build check configured |
 | Emulator provisioning and runtime configuration UI | Not implemented |
 | Native Windows porting | Not implemented; requires source code and application-specific port |
 | Device-level functional, integration and performance testing | Pending; no physical Android device test claimed |
+| Release signing and distributable APK | Not implemented; CI currently builds the debug variant only |
 
 ## Verification policy
 
