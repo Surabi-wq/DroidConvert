@@ -43,10 +43,8 @@ public partial class MainWindow : Window
             try
             {
                 var info = new FileInfo(path);
-                using var archive = ZipFile.OpenRead(path);
-                var expandedLength = archive.Entries.Sum(entry => entry.Length);
-                if (expandedLength > 16L * 1024 * 1024 * 1024) throw new InvalidDataException("Archive expands beyond the 16 GiB safety limit.");
-                _files.Add(new QueuedFile(path, info.Length, expandedLength));
+                var inspection = InspectArchive(path);
+                _files.Add(new QueuedFile(path, info.Length, inspection.ExpandedLength, inspection.EntryCount));
             }
             catch (Exception ex) { StatusText.Text = $"Could not read {Path.GetFileName(path)}: {ex.Message}"; }
         }
@@ -128,7 +126,7 @@ public partial class MainWindow : Window
             MessageBox.Show(this, $"Extraction completed. Output folder:\n{_lastOutput}", "DroidConvert", MessageBoxButton.OK, MessageBoxImage.Information);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", _lastOutput) { UseShellExecute = true });
         }
-        catch (OperationCanceledException) { StatusText.Text = "Extraction cancelled. Incomplete output folders may remain."; }
+        catch (OperationCanceledException) { StatusText.Text = $"Cancelled. Completed archives were kept; the active partial archive was discarded."; }
         catch (Exception ex) { StatusText.Text = "Extraction failed"; MessageBox.Show(this, ex.Message, "DroidConvert extraction error", MessageBoxButton.OK, MessageBoxImage.Error); }
         finally
         {
@@ -143,20 +141,16 @@ public partial class MainWindow : Window
     private static long ExtractArchive(string source, string destination, CancellationToken token, IProgress<(long Current, string Label)> progress)
     {
         using var archive = ZipFile.OpenRead(source);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        long total = archive.Entries.Sum(e => e.Length);
-        if (total > 16L * 1024 * 1024 * 1024) throw new InvalidDataException("Archive expands beyond the 16 GiB safety limit.");
+        var inspection = InspectEntries(archive.Entries);
+        long total = inspection.ExpandedLength;
         long written = 0;
         int count = 0;
         var root = Path.GetFullPath(destination) + Path.DirectorySeparatorChar;
         foreach (var entry in archive.Entries)
         {
             token.ThrowIfCancellationRequested();
-            var normalized = entry.FullName.Replace('\\', '/');
-            if (string.IsNullOrWhiteSpace(normalized) || normalized.StartsWith('/') || Path.IsPathRooted(normalized) ||
-                normalized.Split('/').Any(part => part is "." or "..") || normalized.Contains(':'))
-                throw new InvalidDataException("Unsafe archive path detected: " + entry.FullName);
-            if (!seen.Add(normalized)) throw new InvalidDataException("Duplicate archive entry: " + normalized);
+            var normalized = NormalizeAndValidateEntryPath(entry);
+            // InspectEntries has already rejected duplicate paths and file/directory conflicts.
             var output = Path.GetFullPath(Path.Combine(destination, normalized.Replace('/', Path.DirectorySeparatorChar)));
             if (!output.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Archive entry escapes destination.");
             if (normalized.EndsWith('/')) { Directory.CreateDirectory(output); continue; }
@@ -178,6 +172,92 @@ public partial class MainWindow : Window
         return count;
     }
 
+    private static (long ExpandedLength, int EntryCount) InspectArchive(string path)
+    {
+        using var archive = ZipFile.OpenRead(path);
+        return InspectEntries(archive.Entries);
+    }
+
+    private static (long ExpandedLength, int EntryCount) InspectEntries(IReadOnlyCollection<ZipArchiveEntry> entries)
+    {
+        const long maxExpandedBytes = 16L * 1024 * 1024 * 1024;
+        const int maxEntries = 100_000;
+        const long ratioCheckThreshold = 16L * 1024 * 1024;
+        const double maxCompressionRatio = 2_000d;
+        if (entries.Count == 0) throw new InvalidDataException("Archive is empty.");
+        if (entries.Count > maxEntries) throw new InvalidDataException($"Archive contains too many entries (limit: {maxEntries:N0}).");
+
+        long expanded = 0;
+        var paths = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in entries)
+        {
+            var normalized = NormalizeAndValidateEntryPath(entry);
+            var isDirectory = normalized.EndsWith('/');
+            var path = isDirectory ? normalized[..^1] : normalized;
+            var segments = path.Split('/');
+            var current = "";
+            for (var i = 0; i < segments.Length; i++)
+            {
+                current = current.Length == 0 ? segments[i] : current + "/" + segments[i];
+                var isFinal = i == segments.Length - 1;
+                if (paths.TryGetValue(current, out var existingIsDirectory))
+                {
+                    if (isFinal || !existingIsDirectory)
+                        throw new InvalidDataException("Archive contains duplicate or conflicting paths: " + current);
+                }
+                else
+                {
+                    paths[current] = isFinal ? isDirectory : true;
+                }
+            }
+
+            try { expanded = checked(expanded + entry.Length); }
+            catch (OverflowException) { throw new InvalidDataException("Archive expanded size is invalid or too large."); }
+            if (expanded > maxExpandedBytes)
+                throw new InvalidDataException("Archive expands beyond the 16 GiB safety limit.");
+            if (entry.Length >= ratioCheckThreshold)
+            {
+                var ratio = entry.Length / (double)Math.Max(1, entry.CompressedLength);
+                if (ratio > maxCompressionRatio)
+                    throw new InvalidDataException($"Suspicious compression ratio in entry: {entry.FullName}");
+            }
+        }
+        return (expanded, entries.Count);
+    }
+
+    private static string NormalizeAndValidateEntryPath(ZipArchiveEntry entry)
+    {
+        var normalized = entry.FullName.Replace('\\\\', '/');
+        if (string.IsNullOrWhiteSpace(normalized) || normalized.StartsWith('/') ||
+            Path.IsPathRooted(normalized) || normalized.Contains(':') ||
+            normalized.Split('/').Any(part => part is "" or "." or ".." && part != ""))
+            throw new InvalidDataException("Unsafe archive path detected: " + entry.FullName);
+
+        var isDirectory = normalized.EndsWith('/');
+        var path = isDirectory ? normalized[..^1] : normalized;
+        if (path.Length > 240) throw new InvalidDataException("Archive path exceeds the 240-character safety limit.");
+        foreach (var segment in path.Split('/'))
+        {
+            if (segment.Length > 255 || segment.EndsWith(' ') || segment.EndsWith('.'))
+                throw new InvalidDataException("Archive contains a Windows-incompatible path: " + entry.FullName);
+            if (segment.Any(ch => ch < 32 || "<>:\"|?*".Contains(ch)))
+                throw new InvalidDataException("Archive contains an invalid Windows filename: " + entry.FullName);
+            var stem = segment.Split('.')[0];
+            if (stem.Equals("CON", StringComparison.OrdinalIgnoreCase) ||
+                stem.Equals("PRN", StringComparison.OrdinalIgnoreCase) ||
+                stem.Equals("AUX", StringComparison.OrdinalIgnoreCase) ||
+                stem.Equals("NUL", StringComparison.OrdinalIgnoreCase) ||
+                System.Text.RegularExpressions.Regex.IsMatch(stem, @"^(COM|LPT)[1-9]$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                throw new InvalidDataException("Archive contains a reserved Windows device name: " + entry.FullName);
+        }
+
+        var unixMode = (entry.ExternalAttributes >> 16) & 0xF000;
+        var windowsAttributes = entry.ExternalAttributes & 0xFFFF;
+        if (unixMode == 0xA000 || (windowsAttributes & (int)FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Symbolic links and reparse points are not supported: " + entry.FullName);
+        return normalized;
+    }
+
     private void Cancel_Click(object sender, RoutedEventArgs e) => _cancellation?.Cancel();
 
     private static string SafeFolderName(string name)
@@ -192,8 +272,9 @@ public partial class MainWindow : Window
         public string Name => Path.GetFileName(FullPath);
         public long Length { get; }
         public long ExpandedLength { get; }
+        public int EntryCount { get; }
         public string SizeText => Length < 1024 * 1024 ? $"{Length / 1024d:N1} KB" : $"{Length / (1024d * 1024):N1} MB";
-        public string Details => Path.GetExtension(FullPath).Trim('.').ToUpperInvariant() + " archive";
-        public QueuedFile(string path, long length, long expandedLength) { FullPath = path; Length = length; ExpandedLength = expandedLength; }
+        public string Details => Path.GetExtension(FullPath).Trim('.').ToUpperInvariant() + $" archive · {EntryCount:N0} entries · {ExpandedLength:N0} expanded bytes";
+        public QueuedFile(string path, long length, long expandedLength, int entryCount) { FullPath = path; Length = length; ExpandedLength = expandedLength; EntryCount = entryCount; }
     }
 }
