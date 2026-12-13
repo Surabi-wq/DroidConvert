@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private var selected: InstalledPackage? = null
     private var apps: List<InstalledPackage> = emptyList()
     private var current = "Home"
+    private var pendingOutputName = ""
     private var query = ""
     private var largestFirst = false
     private var packageFilter = "All"
@@ -37,7 +38,7 @@ class MainActivity : ComponentActivity() {
 
     private val savePackage = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val item = selected
-        if (uri == null || item == null) return@registerForActivityResult
+        if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
         busy(true, "Exporting ${item.label}…")
         worker.execute {
             try {
@@ -51,8 +52,10 @@ class MainActivity : ComponentActivity() {
                     val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver)
                     "Verified ${formatBytes(result.bytes)} · SHA-256 checked."
                 }
+                addHistory(pendingOutputName, uri.toString(), true, message)
                 runOnUiThread { busy(false, "Export complete"); message("Export complete", message) }
             } catch (e: Exception) {
+                addHistory(pendingOutputName, uri.toString(), false, e.message ?: "Choose another destination.")
                 runOnUiThread { busy(false, "Export failed"); message("Export failed", e.message ?: "Choose another destination.") }
             }
         }
@@ -87,7 +90,7 @@ class MainActivity : ComponentActivity() {
 
     private fun navigation() = LinearLayout(this).apply {
         gravity=Gravity.CENTER; setPadding(dp(4),dp(5),dp(4),dp(5)); setBackgroundColor(surface)
-        listOf("Home","Apps","Analyze","Settings").forEach { name ->
+        listOf("Home","Apps","Analyze","History","Settings").forEach { name ->
             addView(Button(this@MainActivity).apply {
                 text=name; textSize=11f; isAllCaps=false; minHeight=dp(48); isSelected=current==name; contentDescription="$name tab"
                 setTextColor(if(current==name) accent else muted); setBackgroundColor(Color.TRANSPARENT)
@@ -101,6 +104,7 @@ class MainActivity : ComponentActivity() {
             "Home" -> dashboard()
             "Apps" -> appPage()
             "Analyze" -> analyzePage()
+            "History" -> historyPage()
             else -> settingsPage()
         }
         (root.getChildAt(root.childCount-1) as? LinearLayout)?.let { root.removeViewAt(root.childCount-1); root.addView(navigation()) }
@@ -119,7 +123,8 @@ class MainActivity : ComponentActivity() {
         val fs=runCatching{android.os.StatFs(filesDir.absolutePath)}.getOrNull()
         info("Device storage",if(fs!=null) "${formatBytes(fs.availableBytes)} available" else "Unavailable","Storage volume containing DroidConvert; not a measurement of APK data.")
         section("Recent activity")
-        info("No export history yet","Exports are verified when written.","Persistent activity history is not implemented in this version.")
+        val historyCount = readHistory().length()
+        action("Export history", "${historyCount} recorded export attempts", "View history") { current="History"; render() }
     }
     private fun appPage() {
         heading("Installed applications","${apps.size} packages detected on this device.")
@@ -171,7 +176,7 @@ class MainActivity : ComponentActivity() {
             val actions=LinearLayout(this).apply{gravity=Gravity.END}
             actions.addView(button("Details"){showDetails(item)})
             actions.addView(button("Analyze"){analyze(item)})
-            actions.addView(button("Export"){selected=item;savePackage.launch(item.packageName.replace('.','_')+if(item.isSplitPackage) ".apks" else ".apk")})
+            actions.addView(button("Export"){selected=item;pendingOutputName=item.packageName.replace('.','_')+if(item.isSplitPackage) ".apks" else ".apk";savePackage.launch(pendingOutputName)})
             c.addView(actions); rows.addView(c); rows.addView(space(9))
         }
     }
@@ -200,12 +205,56 @@ class MainActivity : ComponentActivity() {
         if(apps.isEmpty()) info("No applications loaded","Scan installed applications first.","Open Apps and refresh the inventory.")
         apps.sortedBy{it.label.lowercase()}.forEach{item->action(item.label,item.packageName,"Run compatibility check"){analyze(item)}}
     }
+    private fun historyPage() {
+        val entries = readHistory()
+        heading("Export history","${entries.length()} export attempts recorded on this device.")
+        if (entries.length() == 0) {
+            info("No export activity yet","Successful and failed export attempts will appear here.","Start an export from Installed Applications.")
+            return
+        }
+        page.addView(button("Clear history") {
+            AlertDialog.Builder(this).setTitle("Clear export history?")
+                .setMessage("This removes local activity records only. Exported APK files will not be deleted.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Clear") { _, _ ->
+                    getSharedPreferences("export_history", MODE_PRIVATE).edit().remove("entries").apply()
+                    render()
+                }.show()
+        })
+        for (i in entries.length()-1 downTo 0) {
+            val item = entries.optJSONObject(i) ?: continue
+            val success = item.optBoolean("success", false)
+            val stamp = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault())
+                .format(java.util.Date(item.optLong("timestamp")))
+            val c = columnCard()
+            c.addView(text(item.optString("fileName", "Export"), 14f, true, ink))
+            c.addView(text(if(success) "Completed" else "Failed", 12f, true, if(success) Color.rgb(35,150,105) else Color.rgb(205,75,75)))
+            c.addView(text(stamp, 11f, false, muted))
+            c.addView(text(item.optString("message"), 11f, false, muted))
+            page.addView(c); page.addView(space(9))
+        }
+    }
+    private fun readHistory(): org.json.JSONArray = runCatching {
+        org.json.JSONArray(getSharedPreferences("export_history", MODE_PRIVATE).getString("entries", "[]"))
+    }.getOrElse { org.json.JSONArray() }
+    private fun addHistory(fileName: String, uri: String, success: Boolean, message: String) {
+        val entries = readHistory()
+        entries.put(org.json.JSONObject().apply {
+            put("fileName", fileName)
+            put("destination", uri)
+            put("success", success)
+            put("message", message)
+            put("timestamp", System.currentTimeMillis())
+        })
+        while (entries.length() > 100) entries.remove(0)
+        getSharedPreferences("export_history", MODE_PRIVATE).edit().putString("entries", entries.toString()).apply()
+    }
     private fun settingsPage() {
         heading("Settings","Preferences and capability information.")
         info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
         info("Export verification","Single APK: SHA-256 read-back. Split APK: component and archive verification.","Choose the destination through Android's document picker.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
-        info("Version","DroidConvert 0.1.0","Persistent history, application-data backup and APK repackaging are not implemented yet.")
+        info("Version","DroidConvert 0.1.0","Application-data backup and APK repackaging are not implemented yet. Export attempt history is stored locally on this device.")
     }
     private fun scan() {
         busy(true,"Scanning installed applications…")
