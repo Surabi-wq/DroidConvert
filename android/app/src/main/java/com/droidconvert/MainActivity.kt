@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.droidconvert.core.ApkArchiveInput
 import com.droidconvert.core.ApksArchiveBuilder
 import com.droidconvert.core.ApkExporter
+import com.droidconvert.core.CompatibilityInspector
 import com.droidconvert.core.InstalledPackage
 import com.droidconvert.core.PackageInventory
 import java.io.File
@@ -68,13 +69,14 @@ class MainActivity : ComponentActivity() {
             setTextColor(0xFF101B35.toInt())
         })
         root.addView(TextView(this).apply {
-            text = "Installed APK inventory • safe package export"
+            text = "Installed APK inventory • safe package export • compatibility checks"
             textSize = 14f
             setPadding(0, dp(4), 0, dp(12))
         })
         root.addView(Button(this).apply {
             text = "Scan installed applications"
             setOnClickListener { loadPackages() }
+            minHeight = dp(48)
         })
         progress = ProgressBar(this).apply { visibility = View.GONE }
         root.addView(progress)
@@ -111,14 +113,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun addPackageRow(item: InstalledPackage) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+        }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, dp(10))
         }
         val icon = ImageView(this).apply {
             setImageDrawable(packageManager.getApplicationIcon(item.packageName))
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            contentDescription = item.label
         }
         row.addView(icon)
         val details = LinearLayout(this).apply {
@@ -131,17 +137,55 @@ class MainActivity : ComponentActivity() {
             textSize = 11f
         })
         row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(Button(this).apply {
+        card.addView(row)
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        actions.addView(Button(this).apply {
+            text = "Analyze"
+            minHeight = dp(44)
+            setOnClickListener { analyzePackage(item) }
+        })
+        actions.addView(Button(this).apply {
             text = "Export"
+            minHeight = dp(44)
             setOnClickListener {
                 selected = item
                 val suffix = if (item.isSplitPackage) ".apks" else ".apk"
                 savePackage.launch(item.packageName.replace('.', '_') + suffix)
             }
         })
-        content.addView(row)
+        card.addView(actions)
+        content.addView(card)
         content.addView(View(this).apply { setBackgroundColor(0xFFE3E7ED.toInt()) },
             LinearLayout.LayoutParams(-1, dp(1)))
+    }
+
+    private fun analyzePackage(item: InstalledPackage) {
+        progress.visibility = View.VISIBLE
+        worker.execute {
+            try {
+                val report = CompatibilityInspector(this).inspect(item.baseApkPath, item.nativeAbis)
+                val message = buildString {
+                    append("Compatibility: ").append(report.status.name.replace('_', ' '))
+                    if (report.reasons.isNotEmpty()) append("\n").append(report.reasons.joinToString("\n"))
+                    if (report.missingRequirements.isNotEmpty()) {
+                        append("\nEvidence needed: ").append(report.missingRequirements.joinToString("; "))
+                    }
+                }
+                runOnUiThread {
+                    progress.visibility = View.GONE
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    progress.visibility = View.GONE
+                    Toast.makeText(this, "Analysis unavailable: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private fun formatBytes(bytes: Long): String = when {
