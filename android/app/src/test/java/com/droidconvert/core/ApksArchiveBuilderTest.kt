@@ -9,8 +9,8 @@ import java.util.zip.ZipInputStream
 
 class ApksArchiveBuilderTest {
     @Test fun writesBaseSplitAndManifestWithoutChangingApkBytes() {
-        val base = File.createTempFile("base", ".apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        val split = File.createTempFile("config", ".apk").apply { writeBytes(byteArrayOf(4, 5)) }
+        val base = ApkTestFixture.create("base")
+        val split = ApkTestFixture.create("config", manifest = false)
         try {
             val output = ByteArrayOutputStream()
             val receipt = ApksArchiveBuilder.write(
@@ -18,7 +18,7 @@ class ApksArchiveBuilderTest {
                 output
             )
             assertEquals(2, receipt.components)
-            assertEquals(5L, receipt.bytesWritten)
+            assertEquals(base.length() + split.length(), receipt.bytesWritten)
             val entries = mutableMapOf<String, ByteArray>()
             ZipInputStream(output.toByteArray().inputStream()).use { zip ->
                 while (true) {
@@ -26,8 +26,8 @@ class ApksArchiveBuilderTest {
                     entries[entry.name] = zip.readBytes()
                 }
             }
-            assertTrue(entries["base.apk"]!!.contentEquals(byteArrayOf(1, 2, 3)))
-            assertTrue(entries["splits/config.arm64_v8a.apk"]!!.contentEquals(byteArrayOf(4, 5)))
+            assertTrue(entries["base.apk"]!!.contentEquals(base.readBytes()))
+            assertTrue(entries["splits/config.arm64_v8a.apk"]!!.contentEquals(split.readBytes()))
             assertTrue(entries["droidconvert-manifest.json"]!!.toString(Charsets.UTF_8).contains("droidconvert-apks-v1"))
         } finally {
             base.delete()
@@ -37,7 +37,7 @@ class ApksArchiveBuilderTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsArchiveWithoutBase() {
-        val split = File.createTempFile("split", ".apk")
+        val split = ApkTestFixture.create("split", manifest = false)
         try {
             ApksArchiveBuilder.write(listOf(ApkArchiveInput("config", split)), ByteArrayOutputStream())
         } finally {
