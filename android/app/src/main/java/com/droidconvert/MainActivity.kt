@@ -127,7 +127,7 @@ class MainActivity : Activity() {
         }
         details.addView(TextView(this).apply { text = item.label; textSize = 16f })
         details.addView(TextView(this).apply {
-            text = "${item.packageName}\nVersion ${item.versionName ?: "unknown"} (${item.versionCode}) • ${formatBytes(item.totalSourceBytes)} • ${if (item.isSplitPackage) "Split APK" else "Single APK"}"
+            text = "${item.packageName}\nVersion ${item.versionName ?: "unknown"} (${item.versionCode}) • ${formatBytes(item.totalSourceBytes)} • ${if (item.isSplitPackage) "Split APK" else "Single APK"} • ABI: ${item.nativeAbis.sorted().joinToString().ifEmpty { "no native libraries" }}"
             textSize = 11f
         })
         row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
