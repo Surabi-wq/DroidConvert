@@ -20,6 +20,7 @@ import com.droidconvert.core.CompatibilityInspector
 import com.droidconvert.core.InstalledPackage
 import com.droidconvert.core.PackageInventory
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
