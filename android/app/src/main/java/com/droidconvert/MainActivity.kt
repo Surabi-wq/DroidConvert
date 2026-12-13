@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
     private fun appPage() {
         heading("Installed applications","${apps.size} packages detected on this device.")
         val search=EditText(this).apply {
-            hint="Search app name or package ID"; singleLine=true; textSize=14f; setTextColor(ink); setHintTextColor(muted)
+            hint="Search app name or package ID"; setSingleLine(true); textSize=14f; setTextColor(ink); setHintTextColor(muted)
             setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface,13,stroke); setText(query)
             addTextChangedListener(object: android.text.TextWatcher {
                 override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
         rows.removeAllViews()
         val filtered=apps.filter{it.label.contains(query,true)||it.packageName.contains(query,true)}
             .let{if(largestFirst) it.sortedByDescending{p->p.totalSourceBytes} else it.sortedBy{p->p.label.lowercase()}}
-        if(filtered.isEmpty()){ rows.addView(card("No matching applications","Try another name or package ID. Packages are limited to those visible to Android.")); return }
+        if(filtered.isEmpty()){ rows.addView(card("No matching applications","Try another name or package ID.","Packages are limited to those visible to Android.")); return }
         filtered.forEach { item ->
             val c=columnCard()
             val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
