@@ -2,25 +2,158 @@ package com.droidconvert
 
 import android.app.Activity
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import com.droidconvert.core.ApkArchiveInput
+import com.droidconvert.core.ApksArchiveBuilder
+import com.droidconvert.core.ApkExporter
+import com.droidconvert.core.InstalledPackage
+import com.droidconvert.core.PackageInventory
+import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var content: LinearLayout
+    private lateinit var progress: ProgressBar
+    private var selected: InstalledPackage? = null
+
+    private val savePackage = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val item = selected
+        if (uri == null || item == null) return@registerForActivityResult
+        progress.visibility = View.VISIBLE
+        worker.execute {
+            try {
+                val message = if (item.isSplitPackage) {
+                    val inputs = item.allApkPaths.mapIndexed { index, path ->
+                        ApkArchiveInput(if (index == 0) "base" else File(path).nameWithoutExtension, File(path))
+                    }
+                    contentResolver.openOutputStream(uri)?.use { ApksArchiveBuilder.write(inputs, it) }
+                        ?: error("Could not open selected destination")
+                    "Exported ${inputs.size} APK components in an APKS-style ZIP container."
+                } else {
+                    val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver)
+                    "Exported ${result.bytes} bytes. SHA-256: ${result.sha256}"
+                }
+                runOnUiThread {
+                    progress.visibility = View.GONE
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    progress.visibility = View.GONE
+                    Toast.makeText(this, "Export failed: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 48, 32, 32)
+            setPadding(dp(18), dp(24), dp(18), dp(12))
         }
-        root.addView(TextView(this).apply { text = "DroidConvert"; textSize = 28f })
         root.addView(TextView(this).apply {
-            text = "APK inspection and safe export"
-            textSize = 16f
+            text = "DroidConvert"
+            textSize = 28f
+            setTextColor(0xFF101B35.toInt())
         })
         root.addView(TextView(this).apply {
-            text = "Core services are available in this build. Android package visibility rules apply."
+            text = "Installed APK inventory • safe package export"
             textSize = 14f
+            setPadding(0, dp(4), 0, dp(12))
         })
+        root.addView(Button(this).apply {
+            text = "Scan installed applications"
+            setOnClickListener { loadPackages() }
+        })
+        progress = ProgressBar(this).apply { visibility = View.GONE }
+        root.addView(progress)
+        val scroll = ScrollView(this)
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        loadPackages()
+    }
+
+    private fun loadPackages() {
+        progress.visibility = View.VISIBLE
+        content.removeAllViews()
+        worker.execute {
+            try {
+                val apps = PackageInventory(this).listInstalledPackages()
+                runOnUiThread {
+                    progress.visibility = View.GONE
+                    content.addView(TextView(this).apply {
+                        text = "${apps.size} visible installed applications"
+                        textSize = 13f
+                        setPadding(0, dp(12), 0, dp(8))
+                    })
+                    apps.forEach { addPackageRow(it) }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    progress.visibility = View.GONE
+                    content.addView(TextView(this).apply { text = "Scan failed: ${error.message}" })
+                }
+            }
+        }
+    }
+
+    private fun addPackageRow(item: InstalledPackage) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        val icon = ImageView(this).apply {
+            setImageDrawable(packageManager.getApplicationIcon(item.packageName))
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+        }
+        row.addView(icon)
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, dp(8), 0)
+        }
+        details.addView(TextView(this).apply { text = item.label; textSize = 16f })
+        details.addView(TextView(this).apply {
+            text = "${item.packageName}\nVersion ${item.versionName ?: "unknown"} (${item.versionCode}) • ${formatBytes(item.totalSourceBytes)} • ${if (item.isSplitPackage) "Split APK" else "Single APK"}"
+            textSize = 11f
+        })
+        row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(Button(this).apply {
+            text = "Export"
+            setOnClickListener {
+                selected = item
+                val suffix = if (item.isSplitPackage) ".apks" else ".apk"
+                savePackage.launch(item.packageName.replace('.', '_') + suffix)
+            }
+        })
+        content.addView(row)
+        content.addView(View(this).apply { setBackgroundColor(0xFFE3E7ED.toInt()) },
+            LinearLayout.LayoutParams(-1, dp(1)))
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024 * 1024 -> "%.2f GB".format(bytes / (1024.0 * 1024 * 1024))
+        bytes >= 1024L * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024))
+        else -> "$bytes B"
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        worker.shutdown()
+        super.onDestroy()
     }
 }
