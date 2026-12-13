@@ -10,7 +10,9 @@ data class ExportReceipt(val bytes: Long, val sha256: String)
 object ApkExporter {
     /** Copies an APK byte-for-byte to a user-selected SAF destination and verifies read-back. */
     fun export(source: File, destination: Uri, resolver: ContentResolver, control: ExportControl = ExportControl()): ExportReceipt {
-        require(source.isFile && source.canRead()) { "Source APK is not readable" }
+        val validation = ApkSourceValidator.validate(source, requireManifest = true)
+        val sourceLength = validation.fileBytes
+        val sourceModified = source.lastModified()
         val sourceDigest = MessageDigest.getInstance("SHA-256")
         val totalBytes = source.length()
         var written = 0L
@@ -30,6 +32,9 @@ object ApkExporter {
             }
         } ?: error("Unable to open selected destination")
 
+        check(written == sourceLength && source.length() == sourceLength && source.lastModified() == sourceModified) {
+            "Source APK changed during export; discard this file and retry"
+        }
         val expectedHash = sourceDigest.digest().toHex()
         control.report(written, totalBytes, "Verifying saved APK")
         val outputDigest = MessageDigest.getInstance("SHA-256")
@@ -46,7 +51,7 @@ object ApkExporter {
             }
         } ?: error("Unable to verify exported destination")
         val actualHash = outputDigest.digest().toHex()
-        check(readBack == written && actualHash == expectedHash) {
+        check(readBack == written && written == sourceLength && actualHash == expectedHash) {
             "Export verification failed: source and destination differ"
         }
         return ExportReceipt(written, actualHash)
