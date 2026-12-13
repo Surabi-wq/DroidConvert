@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 static string? Value(string[] args, string key)
 {
@@ -52,9 +53,16 @@ static async Task WaitForEmulatorBoot(string adb, string serial, int timeoutSeco
     throw new TimeoutException("Android Emulator did not finish booting within " + timeoutSeconds + " seconds.");
 }
 
+static bool IsValidPackageId(string value) =>
+    Regex.IsMatch(value, @"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$", RegexOptions.CultureInvariant);
+
 static List<string> ExtractVerifiedApks(string archivePath, string destination)
 {
     using var zip = ZipFile.OpenRead(archivePath);
+    var archiveNames = new HashSet<string>(StringComparer.Ordinal);
+    foreach (var item in zip.Entries)
+        if (!archiveNames.Add(item.FullName))
+            throw new InvalidDataException("APKS archive contains duplicate ZIP entries: " + item.FullName);
     var manifestEntry = zip.GetEntry("droidconvert-manifest.json")
         ?? throw new InvalidDataException("APKS manifest is missing.");
     using var manifestStream = manifestEntry.Open();
@@ -82,22 +90,27 @@ static List<string> ExtractVerifiedApks(string archivePath, string destination)
         var entry = zip.GetEntry(entryName) ?? throw new InvalidDataException("APK component is missing: " + entryName);
         var expectedSize = component.GetProperty("size").GetInt64();
         var expectedHash = component.GetProperty("sha256").GetString() ?? "";
+        if (expectedSize <= 0 || expectedSize > 2L * 1024 * 1024 * 1024)
+            throw new InvalidDataException("APK component has an invalid or excessive declared size: " + entryName);
+        if (!Regex.IsMatch(expectedHash, @"^[0-9a-fA-F]{64}$", RegexOptions.CultureInvariant))
+            throw new InvalidDataException("APK component has an invalid SHA-256 value: " + entryName);
         var outputPath = Path.Combine(destination, entryName.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         using var input = entry.Open();
         using var output = File.Create(outputPath);
-        using var sha = SHA256.Create();
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[64 * 1024];
         long bytes = 0;
         int count;
         while ((count = input.Read(buffer, 0, buffer.Length)) > 0)
         {
             output.Write(buffer, 0, count);
-            sha.TransformBlock(buffer, 0, count, null, 0);
             bytes += count;
+            if (bytes > expectedSize)
+                throw new InvalidDataException("APK component exceeds its declared size: " + entryName);
+            sha.AppendData(buffer, 0, count);
         }
-        sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-        var actualHash = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
+        var actualHash = Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
         if (bytes != expectedSize || !actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("APK component integrity check failed: " + entryName);
         paths.Add(outputPath);
@@ -149,7 +162,7 @@ try
         var packageId = Value(args, "--package");
         var apkPaths = Values(args, "--apk");
         if (string.IsNullOrWhiteSpace(adb) || string.IsNullOrWhiteSpace(serial) ||
-            string.IsNullOrWhiteSpace(packageId) || apkPaths.Count == 0)
+            string.IsNullOrWhiteSpace(packageId) || !IsValidPackageId(packageId) || apkPaths.Count == 0)
             throw new ArgumentException("Missing required arguments. Use --help.");
         if (!File.Exists(adb) || apkPaths.Any(path => !File.Exists(path)))
             throw new FileNotFoundException("ADB executable or one or more APK files do not exist.");
@@ -168,7 +181,7 @@ try
     var archivePath = Value(args, "--apks");
     var directApks = Values(args, "--apk");
     if (string.IsNullOrWhiteSpace(adbPath) || string.IsNullOrWhiteSpace(emulatorPath) ||
-        string.IsNullOrWhiteSpace(avd) || string.IsNullOrWhiteSpace(appId))
+        string.IsNullOrWhiteSpace(avd) || string.IsNullOrWhiteSpace(appId) || !IsValidPackageId(appId))
         throw new ArgumentException("Missing required emulator arguments. Use --help.");
     if (!File.Exists(adbPath) || !File.Exists(emulatorPath))
         throw new FileNotFoundException("ADB or Android Emulator executable was not found. Run windows/setup-emulator.ps1 first.");
@@ -186,8 +199,9 @@ try
         var installApks = archivePath is not null
             ? ExtractVerifiedApks(archivePath, tempDirectory)
             : directApks;
-        if (!installApks.Any(path => Path.GetFileName(path).Equals("base.apk", StringComparison.OrdinalIgnoreCase)) && installApks.Count > 1)
-            Console.WriteLine("Warning: split APK sets should include the base APK.");
+        if (installApks.Count > 1 && !installApks.Any(path =>
+                Path.GetFileName(path).Equals("base.apk", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("A split APK set must include its base.apk component.");
 
         if (!await IsDeviceOnline(adbPath, deviceSerial))
         {
