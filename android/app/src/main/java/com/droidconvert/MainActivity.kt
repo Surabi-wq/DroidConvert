@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { activeExportControl = null; busy(false, "Export complete"); message("Export complete", message) }
             } catch (e: Exception) {
                 val cancelled = e is CancellationException
-                if (cancelled) deletePartialDestination(uri)
+                deletePartialDestination(uri)
                 addHistory(outputName, uri.toString(), false, e.message ?: "Export failed.", if (cancelled) "cancelled" else "failed")
                 runOnUiThread { activeExportControl = null; busy(false, if (cancelled) "Export cancelled" else "Export failed"); message(if (cancelled) "Export cancelled" else "Export failed", e.message ?: "Choose another destination.") }
             }
@@ -337,10 +337,56 @@ class MainActivity : ComponentActivity() {
             c.addView(text(fileName, 14f, true, ink))
             c.addView(text(when (outcome) { "cancelled" -> "Cancelled"; "completed" -> "Completed"; else -> "Failed" }, 12f, true, when (outcome) { "cancelled" -> muted; "completed" -> Color.rgb(35, 150, 105); else -> Color.rgb(205, 75, 75) }))
             c.addView(text(stamp, 11f, false, muted)); c.addView(text(item.optString("message"), 11f, false, muted))
-            if (success) c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
+            if (success) {
+                if (fileName.endsWith(".apk", true) || fileName.endsWith(".apks", true)) {
+                    c.addView(button("Install package") { installExportedFile(item.optString("destination"), fileName) })
+                }
+                c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
+            }
             rows.addView(c); rows.addView(space(9))
         }
     }
+    private fun installExportedFile(destination: String, fileName: String) {
+        val uri = runCatching { android.net.Uri.parse(destination) }.getOrNull()
+        if (uri == null || destination.isBlank()) {
+            message("File location unavailable", "The saved export destination could not be read.")
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            val settingsIntent = Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                android.net.Uri.parse("package:$packageName")
+            )
+            try {
+                startActivity(settingsIntent)
+                message("Allow package installation", "Enable permission for DroidConvert to install APK files, then return to Export history and tap Install package again.")
+            } catch (_: Exception) {
+                message("Permission required", "Allow installation from this source in Android Settings, then retry.")
+            }
+            return
+        }
+        val splitArchive = fileName.endsWith(".apks", true)
+        busy(true, "Preparing package installation…")
+        worker.execute {
+            try {
+                ApkPackageInstaller.install(this, uri, splitArchive)
+                runOnUiThread {
+                    busy(false, "Installation handed to Android")
+                    message(
+                        "Android installer opened",
+                        if (splitArchive) "DroidConvert verified the APK set and submitted its base and split APKs to Android Package Installer. Confirm the installation in the Android system dialog."
+                        else "DroidConvert submitted the APK to Android Package Installer. Confirm the installation in the Android system dialog."
+                    )
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    busy(false, "Installation could not start")
+                    message("Installation failed", error.message ?: "Android rejected the exported package.")
+                }
+            }
+        }
+    }
+
     private fun openExportedFile(destination: String, fileName: String) {
         if (destination.isBlank()) { message("File location unavailable", "This history record does not contain a destination URI."); return }
         val uri = runCatching { android.net.Uri.parse(destination) }.getOrNull()
@@ -370,7 +416,7 @@ class MainActivity : ComponentActivity() {
     private fun settingsPage() {
         heading("Settings","Preferences and capability information.")
         info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
-        info("Export verification","Single APK: SHA-256 read-back. Split APK: component and archive verification.","Choose the destination through Android's document picker.")
+        info("Export verification","Single APK: ZIP structure and SHA-256 read-back. Split APK: component manifest, SHA-256 and archive verification.","The Install package action submits .apk or all components in .apks to Android Package Installer.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
         info("Version","DroidConvert 0.1.0","Application-data backup and APK repackaging are not implemented yet. Export attempt history is stored locally on this device.")
     }
