@@ -11,7 +11,7 @@ data class ArchiveReceipt(val bytesWritten: Long, val components: Int, val sha25
 
 /** Creates an APKS-style ZIP container with original APK bytes; it does not merge or resign APKs. */
 object ApksArchiveBuilder {
-    fun write(inputs: List<ApkArchiveInput>, destination: OutputStream): ArchiveReceipt {
+    fun write(inputs: List<ApkArchiveInput>, destination: OutputStream, control: ExportControl = ExportControl()): ArchiveReceipt {
         require(inputs.isNotEmpty()) { "At least one APK component is required" }
         require(inputs.count { it.role == "base" } == 1) { "Exactly one base APK is required" }
         require(inputs.all { it.file.isFile && it.file.canRead() }) { "Every APK component must be readable" }
@@ -20,6 +20,7 @@ object ApksArchiveBuilder {
         val digests = linkedMapOf<String, String>()
         val manifestItems = mutableListOf<String>()
         var total = 0L
+        val expectedBytes = inputs.sumOf { it.file.length() }
         ZipOutputStream(destination.buffered()).use { zip ->
             inputs.forEach { input ->
                 val entryName = if (input.role == "base") "base.apk" else "splits/" + safeName(input.role) + ".apk"
@@ -30,11 +31,13 @@ object ApksArchiveBuilder {
                 input.file.inputStream().buffered().use { stream ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
+                        control.checkCancelled()
                         val n = stream.read(buffer)
                         if (n < 0) break
                         zip.write(buffer, 0, n)
                         digest.update(buffer, 0, n)
                         size += n
+                        control.report(total + size, expectedBytes, "Adding ${input.file.name}")
                     }
                 }
                 zip.closeEntry()
@@ -43,6 +46,8 @@ object ApksArchiveBuilder {
                 digests[entryName] = hash
                 manifestItems += """{"path":"$entryName","size":$size,"sha256":"$hash"}"""
             }
+            control.checkCancelled()
+            control.report(expectedBytes, expectedBytes, "Finalizing archive")
             zip.putNextEntry(ZipEntry("droidconvert-manifest.json"))
             zip.write("""{"format":"droidconvert-apks-v1","components":[${manifestItems.joinToString(",")}]}""".toByteArray(Charsets.UTF_8))
             zip.closeEntry()
