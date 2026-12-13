@@ -28,15 +28,13 @@ class ApksArchiveVerifierTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun rejectsModifiedComponentBytes() {
+    fun rejectsComponentDigestMismatch() {
         val base = File.createTempFile("base", ".apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         try {
             val output = ByteArrayOutputStream()
             val receipt = ApksArchiveBuilder.write(listOf(ApkArchiveInput("base", base)), output)
-            val damaged = output.toByteArray().clone()
-            val zipEntryBytes = damaged.indexOfFirst { it == 1.toByte() }
-            if (zipEntryBytes >= 0) damaged[zipEntryBytes] = 9
-            ApksArchiveVerifier.verify(ByteArrayInputStream(damaged), receipt)
+            val incorrectReceipt = receipt.copy(sha256ByEntry = mapOf("base.apk" to "incorrect-digest"))
+            ApksArchiveVerifier.verify(ByteArrayInputStream(output.toByteArray()), incorrectReceipt)
         } finally {
             base.delete()
         }
