@@ -18,7 +18,7 @@ Last updated: 2026-12-13
 | Emulator provisioning and runtime configuration UI | Not implemented |
 | Native Windows porting | Not implemented; requires source code and application-specific port |
 | Device-level functional, integration and performance testing | Pending; no physical Android device test claimed |
-| Release signing and distributable APK | Not implemented; CI currently builds the debug variant only |
+| Release APK build and naming | CI is configured to build an unsigned release APK and publish it as DroidConvert-release-unsigned.apk; signing with the user's private release key is still pending and the artifact must not be treated as install-ready until signed |
 
 ## Verification policy
 
