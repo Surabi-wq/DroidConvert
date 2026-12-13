@@ -34,7 +34,8 @@ Last updated: 2026-12-13
 | Base and split APK detection | Implemented from PackageManager source paths |
 | Native ABI discovery | Implemented by inspecting APK ZIP library paths |
 | Single APK export | SAF Create Document UI; streamed copy; SHA-256 and read-back verification |
-| Split APK export | SAF Create Document UI; APKS-style ZIP retains base and split APK bytes, then verifies component hashes and manifest after reading destination back |\n| Multi-application batch export | Implemented: select multiple installed packages and export one ZIP with per-package folders, original base/split APK bytes, JSON manifest, streamed SHA-256 generation and read-back verification |
+| Split APK export | SAF Create Document UI; APKS-style ZIP retains base and split APK bytes, then verifies component hashes and manifest after reading destination back |
+| Multi-application batch export | Implemented: select multiple installed packages and export one ZIP with per-package folders, original base/split APK bytes, JSON manifest, streamed SHA-256 generation and read-back verification |
 | APK signature verification | Not implemented; exported APK bytes are not modified |
 | Compatibility analysis | Static analyzer integrated into UI; reads minSdk, required features, APK native ABIs, Android API, device features and Google Play Services availability. This is not a full runtime/emulator prediction |
 
