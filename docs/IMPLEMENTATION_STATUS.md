@@ -1,18 +1,24 @@
 # Implementation status
 
+Last updated: 2026-12-13
+
 | Feature | Status |
 |---|---|
-| Android installed-package inventory | Source implemented; device validation pending |
-| Package name, label, version, APK paths and source size | Source implemented |
-| Base/split identification | Source implemented |
-| SAF APK byte export and SHA-256 receipt | Source implemented; SAF UI wiring pending |
-| APKS-style archive assembly | Streaming ZIP container builder and unit tests added; Android UI wiring pending |
-| APK structural/signature verification | Not implemented |
-| Compatibility analyzer primitives | Source implemented; unit tests included |
-| User-selected document export | SAF integration pending |
-| Windows ADB install bridge | .NET 8 CLI source implemented; Windows CI/device validation pending |
-| Runtime wrapper / emulator configuration UI | Not implemented |
-| Native Windows porting | Not implemented; requires source/app-specific rewrite |
-| End-to-end, performance and device testing | Pending; CI workflow has been added and is running |
+| Installed Android package inventory | Implemented using PackageManager; package-level access failures are isolated |
+| Label, package ID, version, source size and icon | Integrated into Android inventory UI |
+| Base and split APK detection | Implemented from PackageManager source paths |
+| Native ABI discovery | Implemented by inspecting APK ZIP library paths |
+| Single APK export | SAF Create Document UI; streamed copy; SHA-256 and read-back verification |
+| Split APK export | SAF Create Document UI; streamed APKS-style ZIP container retaining base and split APK bytes |
+| Archive manifest and component hashes | Implemented; builder unit tests included |
+| APK signature and full manifest verification | Not implemented |
+| Smart compatibility analysis | Analyzer primitives and unit tests exist; APK requirement extraction and device-fact collection/UI are pending |
+| User-selected document/media export and backup history | Not implemented |
+| Windows ADB runtime bridge | .NET 8 CLI source implemented; Windows CI build check configured |
+| Emulator provisioning and runtime configuration UI | Not implemented |
+| Native Windows porting | Not implemented; requires source code and application-specific port |
+| Device-level functional, integration and performance testing | Pending; no physical Android device test claimed |
 
-This status is intentionally conservative. A source implementation is not considered production-ready until the corresponding build, unit, integration, and device tests pass. Update this table only with test evidence and commit references.
+## Verification policy
+
+A CI run marked successful proves only that the configured build and automated tests completed for that commit. It does not prove runtime behavior on physical devices or Windows emulator configurations. Release readiness requires device and integration evidence.
