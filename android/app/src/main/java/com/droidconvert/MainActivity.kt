@@ -31,6 +31,9 @@ class MainActivity : ComponentActivity() {
     private var packageFilter = "All"
     private var historyQuery = ""
     private var historyFilter = "All"
+    private val selectedPackageNames = linkedSetOf<String>()
+    private var pendingBatchApps: List<InstalledPackage> = emptyList()
+    private var pendingBatchOutputName = "DroidConvert_Batch.zip"
     private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     private val bg get() = if (dark) Color.rgb(16,24,39) else Color.rgb(247,248,250)
     private val surface get() = if (dark) Color.rgb(27,38,56) else Color.WHITE
@@ -66,7 +69,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+    private val saveBatch = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val batch = pendingBatchApps.toList()
+        val outputName = pendingBatchOutputName
+        if (uri == null || batch.isEmpty()) { busy(false, "Batch export cancelled"); return@registerForActivityResult }
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        busy(true, "Preparing batch export…")
+        worker.execute {
+            try {
+                val inputs = batch.map { item -> BatchApkPackage(item.packageName, item.label, item.allApkPaths.map(::File)) }
+                val receipt = contentResolver.openOutputStream(uri)?.use { BatchApkArchiveBuilder.write(inputs, it) } ?: error("Cannot open the selected destination")
+                val verified = contentResolver.openInputStream(uri)?.use { BatchApkArchiveVerifier.verify(it, receipt) } ?: error("Cannot read the saved archive for verification")
+                check(verified.verifiedApplications == batch.size)
+                check(verified.verifiedComponents == receipt.componentCount)
+                check(verified.verifiedBytes == receipt.bytesWritten)
+                val summary = "Verified ${verified.verifiedApplications} apps, ${verified.verifiedComponents} APK components · ${formatBytes(verified.verifiedBytes)} · SHA-256 checked."
+                addHistory(outputName, uri.toString(), true, summary)
+                runOnUiThread { selectedPackageNames.clear(); busy(false, "Batch export complete"); render(); message("Batch export complete", summary) }
+            } catch (e: Exception) {
+                addHistory(outputName, uri.toString(), false, e.message ?: "Batch export failed.")
+                runOnUiThread { busy(false, "Batch export failed"); message("Batch export failed", e.message ?: "Choose another destination.") }
+            }
+        }
+    }
+
+    private fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -159,6 +186,14 @@ class MainActivity : ComponentActivity() {
         }
         page.addView(filters)
         page.addView(Button(this).apply { text=if(largestFirst) "Sort: Largest first" else "Sort: Name A–Z"; isAllCaps=false; setOnClickListener { largestFirst=!largestFirst; text=if(largestFirst) "Sort: Largest first" else "Sort: Name A–Z"; renderRows() } })
+        val selectionBar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+        selectionBar.addView(text("0 applications selected", 12f, true, accent).apply { tag = "batch_count" })
+        val selectionActions = LinearLayout(this).apply { gravity = Gravity.END; orientation = LinearLayout.HORIZONTAL }
+        selectionActions.addView(button("Select visible") { visiblePackages().forEach { selectedPackageNames.add(it.packageName) }; updateBatchSelectionUi(); renderRows() })
+        selectionActions.addView(button("Clear") { selectedPackageNames.clear(); updateBatchSelectionUi(); renderRows() })
+        selectionActions.addView(button("Export selected (0)") { startBatchExport() }.apply { tag = "batch_export_button" })
+        selectionBar.addView(selectionActions)
+        page.addView(selectionBar)
         val rows=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; tag="rows" }
         page.addView(rows); renderRows()
     }
@@ -173,7 +208,13 @@ class MainActivity : ComponentActivity() {
             val c=columnCard()
             val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
             row.addView(ImageView(this).apply{setImageDrawable(packageManager.getApplicationIcon(item.packageName));layoutParams=LinearLayout.LayoutParams(dp(44),dp(44));contentDescription="${item.label} application icon"})
-            val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),0,0,0)}
+            val check = CheckBox(this).apply {
+                isChecked = item.packageName in selectedPackageNames
+                contentDescription = "Select ${item.label} for batch export"
+                setOnCheckedChangeListener { _, checked -> if (checked) selectedPackageNames.add(item.packageName) else selectedPackageNames.remove(item.packageName); updateBatchSelectionUi() }
+            }
+            row.addView(check)
+            val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),0,0,0)}
             details.addView(text(item.label,15f,true,ink))
             details.addView(text("Version ${item.versionName ?: "Unknown"} · ${formatBytes(item.totalSourceBytes)}",12f,false,muted))
             details.addView(text("${if(item.isSplitPackage) "Split APK" else "Single APK"} · ${item.packageName}",10f,false,muted))
@@ -185,6 +226,24 @@ class MainActivity : ComponentActivity() {
             c.addView(actions); rows.addView(c); rows.addView(space(9))
         }
     }
+    private fun visiblePackages(): List<InstalledPackage> = apps.filter {
+        (it.label.contains(query, true) || it.packageName.contains(query, true)) &&
+            (packageFilter == "All" || (packageFilter == "Split APK" && it.isSplitPackage) || (packageFilter == "Single APK" && !it.isSplitPackage))
+    }
+
+    private fun updateBatchSelectionUi() {
+        page.findViewWithTag<TextView>("batch_count")?.text = "${selectedPackageNames.size} applications selected"
+        page.findViewWithTag<Button>("batch_export_button")?.text = "Export selected (${selectedPackageNames.size})"
+    }
+
+    private fun startBatchExport() {
+        val chosen = apps.filter { it.packageName in selectedPackageNames }
+        if (chosen.isEmpty()) { message("Nothing selected", "Select one or more applications using the checkboxes in the app list."); return }
+        pendingBatchApps = chosen
+        pendingBatchOutputName = "DroidConvert_Batch_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".zip"
+        saveBatch.launch(pendingBatchOutputName)
+    }
+
     private fun showDetails(item: InstalledPackage) {
         val splitDetails = if (item.splitApkPaths.isEmpty()) "None" else item.splitApkPaths.mapIndexed { index, path ->
             "${index + 1}. ${File(path).name} · ${formatBytes(File(path).length())}"
