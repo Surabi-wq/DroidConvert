@@ -1,0 +1,65 @@
+<Window x:Class="DroidConvert.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="DroidConvert" Height="780" Width="1180" MinHeight="680" MinWidth="980" WindowStartupLocation="CenterScreen" Background="{StaticResource Bg}" Foreground="{StaticResource TextMain}" AllowDrop="True" Drop="Window_Drop" DragOver="Window_DragOver">
+  <Window.Resources>
+    <Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource TextMain}"/></Style>
+    <Style TargetType="ListBox"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="{StaticResource TextMain}"/></Style>
+    <Style TargetType="ListBoxItem"><Setter Property="Padding" Value="12"/><Setter Property="Margin" Value="0,0,0,8"/><Setter Property="Background" Value="#182840"/><Setter Property="BorderBrush" Value="#263A55"/><Setter Property="BorderThickness" Value="1"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="#62A5FF"/><Setter TargetName="bd" Property="Background" Value="#203B5C"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+  </Window.Resources>
+  <Grid Margin="24">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="245"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border Grid.Column="0" Background="#101B2C" CornerRadius="18" Padding="20" Margin="0,0,18,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+          <Border Width="48" Height="48" CornerRadius="14" Background="#397DD2" HorizontalAlignment="Left" Margin="0,2,0,18"><TextBlock Text="DC" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+          <TextBlock Text="DroidConvert" FontSize="23" FontWeight="Bold"/>
+          <TextBlock Text="APK WORKSPACE" Foreground="{StaticResource Accent}" FontSize="10" FontWeight="Bold" Margin="1,4,0,26"/>
+          <TextBlock Text="TOOLS" Foreground="{StaticResource TextMuted}" FontSize="10" FontWeight="Bold" Margin="0,0,0,12"/>
+          <Border Background="#203B5C" CornerRadius="9" Padding="12"><StackPanel Orientation="Horizontal"><TextBlock Text="▦" FontSize="18" Margin="0,0,12,0"/><TextBlock Text="Archive Extractor" FontWeight="SemiBold" VerticalAlignment="Center"/></StackPanel></Border>
+          <TextBlock Text="SUPPORTED INPUT" Foreground="{StaticResource TextMuted}" FontSize="10" FontWeight="Bold" Margin="0,28,0,10"/>
+          <TextBlock Text="APK · APKS · APKM" FontSize="12" Margin="0,0,0,7"/>
+          <TextBlock Text="XAPK · ZIP" FontSize="12"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+          <Border Height="1" Background="{StaticResource Line}" Margin="0,0,0,14"/>
+          <TextBlock Text="SAFE EXTRACTION" Foreground="#72D5B0" FontSize="10" FontWeight="Bold"/>
+          <TextBlock Text="Path traversal protection&#10;Original file bytes preserved&#10;No APK signature modification" Foreground="{StaticResource TextMuted}" FontSize="11" LineHeight="19" Margin="0,8,0,0"/>
+          <TextBlock Text="DroidConvert · Windows" Foreground="#71839B" FontSize="10" Margin="0,22,0,0"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Grid Grid.Column="1">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <StackPanel Grid.Row="0" Margin="0,2,0,22">
+        <TextBlock Text="Extract Android packages" FontSize="27" FontWeight="Bold"/>
+        <TextBlock Text="Inspect and unpack APK containers while preserving the original contents." Foreground="{StaticResource TextMuted}" FontSize="13" Margin="0,7,0,0"/>
+      </StackPanel>
+      <Border Grid.Row="1" Background="#14243A" BorderBrush="#3A628B" BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,0,0,16">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="Drop files here" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock Text="Add APK, APKS, APKM, XAPK or ZIP files. Multiple files are supported." Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,5,0,0"/>
+          </StackPanel>
+          <Button Grid.Column="1" Content="+  Add files" Background="#347FD4" BorderBrush="#347FD4" Click="AddFiles_Click"/>
+        </Grid>
+      </Border>
+      <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="16">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <DockPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="INPUT QUEUE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right"><Button Content="Remove selected" Padding="11,7" Margin="0,0,8,0" Click="Remove_Click"/><Button Content="Clear" Padding="11,7" Click="Clear_Click"/></StackPanel>
+          </DockPanel>
+          <ListBox x:Name="FilesList" Grid.Row="1" SelectionMode="Extended">
+            <ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Border Width="34" Height="34" CornerRadius="8" Background="#274568" VerticalAlignment="Center"><TextBlock Text="APK" FontSize="9" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12"/><TextBlock Text="{Binding Details}" Foreground="{StaticResource TextMuted}" FontSize="10" Margin="0,3,0,0"/></StackPanel><TextBlock Grid.Column="2" Text="{Binding SizeText}" Foreground="{StaticResource TextMuted}" FontSize="11" VerticalAlignment="Center"/></Grid></DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+          <Grid Grid.Row="2" Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel VerticalAlignment="Center"><TextBlock x:Name="QueueSummary" Text="No files added" Foreground="{StaticResource TextMuted}" FontSize="11"/><TextBlock x:Name="StatusText" Text="Ready" FontSize="12" Margin="0,5,0,0"/></StackPanel><Button x:Name="CancelButton" Grid.Column="1" Content="Cancel" Margin="0,0,8,0" Visibility="Collapsed" Click="Cancel_Click"/><Button x:Name="ExtractButton" Grid.Column="2" Content="Extract files  →" Background="#347FD4" BorderBrush="#347FD4" Click="Extract_Click"/>
+          </Grid>
+        </Grid>
+      </Border>
+      <StackPanel Grid.Row="3" Margin="0,14,0,0">
+        <ProgressBar x:Name="WorkProgress" Height="5" Minimum="0" Maximum="100" Foreground="#62A5FF" Background="#22334A" Visibility="Collapsed"/>
+        <TextBlock Text="Note: APK extraction does not convert Android code into Windows EXE or DLL files. Native Android libraries are usually .so files; Windows DLLs require Windows-native binaries." Foreground="{StaticResource TextMuted}" FontSize="10" TextWrapping="Wrap" Margin="0,10,0,0"/>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>
