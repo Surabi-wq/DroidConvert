@@ -18,7 +18,14 @@ import java.util.zip.ZipInputStream
 object ApkPackageInstaller {
     fun install(context: Context, source: Uri, splitArchive: Boolean): Int {
         val installer = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            // Make the installation explicitly user-driven; Play policy and Android both
+            // prohibit silently installing packages from this workflow.
+            if (Build.VERSION.SDK_INT >= 31) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            }
+            setInstallReason(android.content.pm.PackageManager.INSTALL_REASON_USER)
+        }
         val sessionId = installer.createSession(params)
         try {
             installer.openSession(sessionId).use { session ->
