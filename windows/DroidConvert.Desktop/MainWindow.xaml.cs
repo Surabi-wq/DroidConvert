@@ -190,6 +190,7 @@ public partial class MainWindow : Window
         var token = _cancellation.Token;
         CancelButton.Visibility = Visibility.Visible;
         ExtractButton.IsEnabled = false;
+        BuildUniversalButton.IsEnabled = false;
         WorkProgress.Visibility = Visibility.Visible;
         WorkProgress.IsIndeterminate = true;
         StatusText.Text = "Preparing universal APK build…";
@@ -216,6 +217,7 @@ public partial class MainWindow : Window
             _cancellation.Dispose();
             _cancellation = null;
             CancelButton.Visibility = Visibility.Collapsed;
+            BuildUniversalButton.IsEnabled = true;
             WorkProgress.Visibility = Visibility.Collapsed;
             WorkProgress.IsIndeterminate = false;
             UpdateSummary();
