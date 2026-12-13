@@ -1,6 +1,7 @@
 package com.droidconvert
 
 import android.app.AlertDialog
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -28,6 +29,8 @@ class MainActivity : ComponentActivity() {
     private var query = ""
     private var largestFirst = false
     private var packageFilter = "All"
+    private var historyQuery = ""
+    private var historyFilter = "All"
     private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     private val bg get() = if (dark) Color.rgb(16,24,39) else Color.rgb(247,248,250)
     private val surface get() = if (dark) Color.rgb(27,38,56) else Color.WHITE
@@ -40,6 +43,7 @@ class MainActivity : ComponentActivity() {
         val item = selected
         val outputName = pendingOutputName
         if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
         busy(true, "Exporting ${item.label}…")
         worker.execute {
             try {
@@ -208,32 +212,67 @@ class MainActivity : ComponentActivity() {
     }
     private fun historyPage() {
         val entries = readHistory()
-        heading("Export history","${entries.length()} export attempts recorded on this device.")
-        if (entries.length() == 0) {
-            info("No export activity yet","Successful and failed export attempts will appear here.","Start an export from Installed Applications.")
-            return
+        heading("Export history", entries.length().toString() + " export attempts recorded on this device.")
+        val search = EditText(this).apply {
+            hint = "Search exported filename"; setSingleLine(true); textSize = 14f
+            setTextColor(ink); setHintTextColor(muted); setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = shape(surface, 13, stroke); setText(historyQuery)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { historyQuery = s?.toString().orEmpty(); renderHistoryRows() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
         }
-        page.addView(button("Clear history") {
+        page.addView(search)
+        val filters = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("All outcomes", "Completed", "Failed"))
+            setSelection(listOf("All", "Completed", "Failed").indexOf(historyFilter).coerceAtLeast(0))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { historyFilter = listOf("All", "Completed", "Failed")[position]; renderHistoryRows() }
+            }
+        }
+        page.addView(filters)
+        if (entries.length() > 0) page.addView(button("Clear history") {
             AlertDialog.Builder(this).setTitle("Clear export history?")
                 .setMessage("This removes local activity records only. Exported APK files will not be deleted.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Clear") { _, _ ->
-                    getSharedPreferences("export_history", MODE_PRIVATE).edit().remove("entries").apply()
-                    render()
-                }.show()
+                .setPositiveButton("Clear") { _, _ -> getSharedPreferences("export_history", MODE_PRIVATE).edit().remove("entries").apply(); render() }.show()
         })
-        for (i in entries.length()-1 downTo 0) {
-            val item = entries.optJSONObject(i) ?: continue
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "history_rows" }
+        page.addView(rows); renderHistoryRows()
+    }
+    private fun renderHistoryRows() {
+        val rows = page.findViewWithTag<LinearLayout>("history_rows") ?: return
+        rows.removeAllViews()
+        val entries = readHistory()
+        val matching = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }.filter { item ->
             val success = item.optBoolean("success", false)
-            val stamp = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault())
-                .format(java.util.Date(item.optLong("timestamp")))
+            val outcomeMatches = historyFilter == "All" || (historyFilter == "Completed" && success) || (historyFilter == "Failed" && !success)
+            outcomeMatches && item.optString("fileName").contains(historyQuery, ignoreCase = true)
+        }.reversed()
+        if (matching.isEmpty()) { rows.addView(card("No matching export records", "Adjust the search or outcome filter.", "Cancelled document-picker operations are not recorded as export attempts.")); return }
+        matching.forEach { item ->
+            val success = item.optBoolean("success", false)
+            val stamp = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.optLong("timestamp")))
+            val fileName = item.optString("fileName", "Export")
             val c = columnCard()
-            c.addView(text(item.optString("fileName", "Export"), 14f, true, ink))
-            c.addView(text(if(success) "Completed" else "Failed", 12f, true, if(success) Color.rgb(35,150,105) else Color.rgb(205,75,75)))
-            c.addView(text(stamp, 11f, false, muted))
-            c.addView(text(item.optString("message"), 11f, false, muted))
-            page.addView(c); page.addView(space(9))
+            c.addView(text(fileName, 14f, true, ink))
+            c.addView(text(if (success) "Completed" else "Failed", 12f, true, if (success) Color.rgb(35, 150, 105) else Color.rgb(205, 75, 75)))
+            c.addView(text(stamp, 11f, false, muted)); c.addView(text(item.optString("message"), 11f, false, muted))
+            if (success) c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
+            rows.addView(c); rows.addView(space(9))
         }
+    }
+    private fun openExportedFile(destination: String, fileName: String) {
+        if (destination.isBlank()) { message("File location unavailable", "This history record does not contain a destination URI."); return }
+        val uri = runCatching { android.net.Uri.parse(destination) }.getOrNull()
+        if (uri == null) { message("Invalid file location", "The saved destination URI could not be read."); return }
+        val mimeType = when (fileName.substringAfterLast(".", "").lowercase()) { "apk" -> "application/vnd.android.package-archive"; "apks", "zip" -> "application/zip"; else -> "*/*" }
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, mimeType); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        try { startActivity(Intent.createChooser(viewIntent, "Open " + fileName)) }
+        catch (_: android.content.ActivityNotFoundException) { message("No compatible app", "No installed application can open this file type. The exported file remains in its chosen destination.") }
+        catch (_: SecurityException) { message("File access unavailable", "Android or the document provider no longer grants access to this URI. Find the exported file in the destination you selected.") }
     }
     private fun readHistory(): org.json.JSONArray = runCatching {
         org.json.JSONArray(getSharedPreferences("export_history", MODE_PRIVATE).getString("entries", "[]"))
