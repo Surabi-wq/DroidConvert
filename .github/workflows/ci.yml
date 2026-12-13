@@ -25,6 +25,15 @@ jobs:
       - name: Android unit tests and debug/release builds
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug assembleRelease
+      - name: Prepare installable debug package
+        working-directory: android
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/DroidConvert.apk
+      - name: Upload installable debug package
+        uses: actions/upload-artifact@v4
+        with:
+          name: DroidConvert-Installable-APK
+          path: android/app/build/outputs/apk/debug/DroidConvert.apk
+          if-no-files-found: error
       - name: Prepare clearly named unsigned release package
         working-directory: android
         run: cp app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/DroidConvert-release-unsigned.apk
