@@ -1,209 +1,210 @@
 package com.droidconvert
 
-import androidx.activity.ComponentActivity
+import android.app.AlertDialog
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.ScrollView
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
+import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import com.droidconvert.core.ApkArchiveInput
-import com.droidconvert.core.ApksArchiveBuilder
-import com.droidconvert.core.ApksArchiveVerifier
-import com.droidconvert.core.ApkExporter
-import com.droidconvert.core.CompatibilityInspector
-import com.droidconvert.core.InstalledPackage
-import com.droidconvert.core.PackageInventory
+import com.droidconvert.core.*
 import java.io.File
-import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private lateinit var content: LinearLayout
+    private lateinit var root: LinearLayout
+    private lateinit var page: LinearLayout
     private lateinit var progress: ProgressBar
+    private lateinit var status: TextView
     private var selected: InstalledPackage? = null
+    private var apps: List<InstalledPackage> = emptyList()
+    private var current = "Home"
+    private var query = ""
+    private var largestFirst = false
+    private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    private val bg get() = if (dark) Color.rgb(16,24,39) else Color.rgb(247,248,250)
+    private val surface get() = if (dark) Color.rgb(27,38,56) else Color.WHITE
+    private val ink get() = if (dark) Color.rgb(238,242,248) else Color.rgb(24,34,50)
+    private val muted get() = if (dark) Color.rgb(163,174,190) else Color.rgb(105,116,132)
+    private val accent get() = if (dark) Color.rgb(125,174,255) else Color.rgb(45,105,205)
+    private val stroke get() = if (dark) Color.rgb(53,66,85) else Color.rgb(229,233,239)
 
     private val savePackage = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val item = selected
         if (uri == null || item == null) return@registerForActivityResult
-        progress.visibility = View.VISIBLE
+        busy(true, "Exporting ${item.label}…")
         worker.execute {
             try {
                 val message = if (item.isSplitPackage) {
-                    val inputs = item.allApkPaths.mapIndexed { index, path ->
-                        ApkArchiveInput(if (index == 0) "base" else File(path).nameWithoutExtension, File(path))
-                    }
-                    val receipt = contentResolver.openOutputStream(uri)?.use { ApksArchiveBuilder.write(inputs, it) }
-                        ?: error("Could not open selected destination")
-                    val verification = contentResolver.openInputStream(uri)?.use {
-                        ApksArchiveVerifier.verify(it, receipt)
-                    } ?: error("Unable to reopen exported archive for verification")
-                    check(verification.verifiedComponents == inputs.size) { "Not all APK components were verified" }
-                    "Verified export: ${verification.verifiedComponents} APK components, ${verification.verifiedBytes} source bytes."
+                    val inputs = item.allApkPaths.mapIndexed { i, path -> ApkArchiveInput(if (i == 0) "base" else File(path).nameWithoutExtension, File(path)) }
+                    val receipt = contentResolver.openOutputStream(uri)?.use { ApksArchiveBuilder.write(inputs, it) } ?: error("Cannot open destination")
+                    val result = contentResolver.openInputStream(uri)?.use { ApksArchiveVerifier.verify(it, receipt) } ?: error("Cannot verify destination")
+                    check(result.verifiedComponents == inputs.size)
+                    "Verified ${result.verifiedComponents} APK components."
                 } else {
                     val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver)
-                    "Exported ${result.bytes} bytes. SHA-256: ${result.sha256}"
+                    "Verified ${formatBytes(result.bytes)} · SHA-256 checked."
                 }
-                runOnUiThread {
-                    progress.visibility = View.GONE
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                }
-            } catch (error: Exception) {
-                runOnUiThread {
-                    progress.visibility = View.GONE
-                    Toast.makeText(this, "Export failed: ${error.message}", Toast.LENGTH_LONG).show()
-                }
+                runOnUiThread { busy(false, "Export complete"); message("Export complete", message) }
+            } catch (e: Exception) {
+                runOnUiThread { busy(false, "Export failed"); message("Export failed", e.message ?: "Choose another destination.") }
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(24), dp(18), dp(12))
-        }
-        root.addView(TextView(this).apply {
-            text = "DroidConvert"
-            textSize = 28f
-            setTextColor(0xFF101B35.toInt())
-        })
-        root.addView(TextView(this).apply {
-            text = "Installed APK inventory • safe package export • compatibility checks"
-            textSize = 14f
-            setPadding(0, dp(4), 0, dp(12))
-        })
-        root.addView(Button(this).apply {
-            text = "Scan installed applications"
-            setOnClickListener { loadPackages() }
-            minHeight = dp(48)
-        })
-        progress = ProgressBar(this).apply { visibility = View.GONE }
-        root.addView(progress)
-        val scroll = ScrollView(this)
-        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(content)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        window.decorView.systemUiVisibility = if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20),dp(14),dp(20),dp(14)); setBackgroundColor(surface) }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(text("DroidConvert",21f,true,ink))
+        brand.addView(text("APK WORKSPACE",10f,true,muted))
+        header.addView(brand, LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(text("DC",14f,true,Color.WHITE).apply { gravity=Gravity.CENTER; background=shape(accent,12); setPadding(dp(12),dp(9),dp(12),dp(9)) })
+        root.addView(header)
+        progress = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { visibility=View.GONE; isIndeterminate=true }
+        root.addView(progress,LinearLayout.LayoutParams(-1,dp(3)))
+        val scroll = ScrollView(this).apply { clipToPadding=false }
+        page = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(20),dp(18),dp(26)) }
+        scroll.addView(page)
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        status = text("Ready",11f,false,muted).apply { setPadding(dp(18),dp(5),dp(18),dp(5)) }
+        root.addView(status)
+        root.addView(navigation())
         setContentView(root)
-        loadPackages()
+        render()
+        scan()
     }
 
-    private fun loadPackages() {
-        progress.visibility = View.VISIBLE
-        content.removeAllViews()
+    private fun navigation() = LinearLayout(this).apply {
+        gravity=Gravity.CENTER; setPadding(dp(4),dp(5),dp(4),dp(5)); setBackgroundColor(surface)
+        listOf("Home","Apps","Analyze","Settings").forEach { name ->
+            addView(Button(this@MainActivity).apply {
+                text=name; textSize=11f; isAllCaps=false; minHeight=dp(44)
+                setTextColor(if(current==name) accent else muted); setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener { current=name; render() }
+            },LinearLayout.LayoutParams(0,dp(48),1f))
+        }
+    }
+    private fun render() {
+        page.removeAllViews()
+        when(current) {
+            "Home" -> dashboard()
+            "Apps" -> appPage()
+            "Analyze" -> analyzePage()
+            else -> settingsPage()
+        }
+        (root.getChildAt(root.childCount-1) as? LinearLayout)?.let { root.removeViewAt(root.childCount-1); root.addView(navigation()) }
+    }
+    private fun dashboard() {
+        heading("Dashboard","A clear view of your installed packages and export workspace.")
+        val stats=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        stats.addView(stat("APPS FOUND",apps.size.toString(),"Detected packages"),LinearLayout.LayoutParams(0,-2,1f))
+        stats.addView(space(8),LinearLayout.LayoutParams(dp(8),1))
+        stats.addView(stat("SOURCE SIZE",formatBytes(apps.sumOf{it.totalSourceBytes}),"APK files"),LinearLayout.LayoutParams(0,-2,1f))
+        page.addView(stats)
+        section("Quick actions")
+        action("Installed applications","Search, inspect and export APK packages","Browse apps") { current="Apps"; render() }
+        action("Compatibility analyzer","Review package requirements against this device","Open analyzer") { current="Analyze"; render() }
+        section("Storage overview")
+        val fs=runCatching{android.os.StatFs(filesDir.absolutePath)}.getOrNull()
+        info("Device storage",if(fs!=null) "${formatBytes(fs.availableBytes)} available" else "Unavailable","Storage volume containing DroidConvert; not a measurement of APK data.")
+        section("Recent activity")
+        info("No export history yet","Exports are verified when written.","Persistent activity history is not implemented in this version.")
+    }
+    private fun appPage() {
+        heading("Installed applications","${apps.size} packages detected on this device.")
+        val search=EditText(this).apply {
+            hint="Search app name or package ID"; singleLine=true; textSize=14f; setTextColor(ink); setHintTextColor(muted)
+            setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface,13,stroke); setText(query)
+            addTextChangedListener(object: android.text.TextWatcher {
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){ query=s?.toString().orEmpty(); renderRows() }
+                override fun afterTextChanged(s:android.text.Editable?){}
+            })
+        }
+        page.addView(search,LinearLayout.LayoutParams(-1,-2))
+        page.addView(Button(this).apply { text=if(largestFirst) "Sort: Largest first" else "Sort: Name A–Z"; isAllCaps=false; setOnClickListener { largestFirst=!largestFirst; text=if(largestFirst) "Sort: Largest first" else "Sort: Name A–Z"; renderRows() } })
+        val rows=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; tag="rows" }
+        page.addView(rows); renderRows()
+    }
+    private fun renderRows() {
+        val rows=page.findViewWithTag<LinearLayout>("rows") ?: return
+        rows.removeAllViews()
+        val filtered=apps.filter{it.label.contains(query,true)||it.packageName.contains(query,true)}
+            .let{if(largestFirst) it.sortedByDescending{p->p.totalSourceBytes} else it.sortedBy{p->p.label.lowercase()}}
+        if(filtered.isEmpty()){ rows.addView(card("No matching applications","Try another name or package ID. Packages are limited to those visible to Android.")); return }
+        filtered.forEach { item ->
+            val c=columnCard()
+            val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+            row.addView(ImageView(this).apply{setImageDrawable(packageManager.getApplicationIcon(item.packageName));layoutParams=LinearLayout.LayoutParams(dp(44),dp(44));contentDescription="Application icon"})
+            val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),0,0,0)}
+            details.addView(text(item.label,15f,true,ink))
+            details.addView(text("${formatBytes(item.totalSourceBytes)} · ${if(item.isSplitPackage) "Split APK" else "Single APK"}",12f,false,muted))
+            details.addView(text(item.packageName,10f,false,muted))
+            row.addView(details,LinearLayout.LayoutParams(0,-2,1f)); c.addView(row)
+            val actions=LinearLayout(this).apply{gravity=Gravity.END}
+            actions.addView(button("Analyze"){analyze(item)})
+            actions.addView(button("Export"){selected=item;savePackage.launch(item.packageName.replace('.','_')+if(item.isSplitPackage) ".apks" else ".apk")})
+            c.addView(actions); rows.addView(c); rows.addView(space(9))
+        }
+    }
+    private fun analyzePage() {
+        heading("Compatibility analyzer","Static checks of APK requirements against this device. This is not a guarantee of runtime behavior.")
+        if(apps.isEmpty()) info("No applications loaded","Scan installed applications first.","Open Apps and refresh the inventory.")
+        apps.sortedBy{it.label.lowercase()}.forEach{item->action(item.label,item.packageName,"Run compatibility check"){analyze(item)}}
+    }
+    private fun settingsPage() {
+        heading("Settings","Preferences and capability information.")
+        info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
+        info("Export verification","Single APK: SHA-256 read-back. Split APK: component and archive verification.","Choose the destination through Android's document picker.")
+        info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
+        info("Version","DroidConvert 0.1.0","Persistent history, application-data backup and APK repackaging are not implemented yet.")
+    }
+    private fun scan() {
+        busy(true,"Scanning installed applications…")
+        worker.execute {
+            try { val found=PackageInventory(this).listInstalledPackages(); runOnUiThread{apps=found;busy(false,"${found.size} applications detected");render()} }
+            catch(e:Exception){runOnUiThread{busy(false,"Scan failed");message("Unable to scan",e.message ?: "Try again.")}}
+        }
+    }
+    private fun analyze(item:InstalledPackage) {
+        busy(true,"Analyzing ${item.label}…")
         worker.execute {
             try {
-                val apps = PackageInventory(this).listInstalledPackages()
-                runOnUiThread {
-                    progress.visibility = View.GONE
-                    content.addView(TextView(this).apply {
-                        text = "${apps.size} visible installed applications"
-                        textSize = 13f
-                        setPadding(0, dp(12), 0, dp(8))
-                    })
-                    apps.forEach { addPackageRow(it) }
+                val r=CompatibilityInspector(this).inspect(item.baseApkPath,item.nativeAbis)
+                val details=buildString {
+                    append("Result: ").append(r.status.name.replace('_',' '))
+                    if(r.reasons.isNotEmpty()) append("\n\nFindings\n• ").append(r.reasons.joinToString("\n• "))
+                    if(r.missingRequirements.isNotEmpty()) append("\n\nEvidence unavailable\n• ").append(r.missingRequirements.joinToString("\n• "))
+                    append("\n\nStatic assessment only; no application execution test was performed.")
                 }
-            } catch (error: Exception) {
-                runOnUiThread {
-                    progress.visibility = View.GONE
-                    content.addView(TextView(this).apply { text = "Scan failed: ${error.message}" })
-                }
-            }
+                runOnUiThread{busy(false,"Analysis complete");message("Compatibility · ${item.label}",details)}
+            } catch(e:Exception){runOnUiThread{busy(false,"Analysis unavailable");message("Analysis unavailable",e.message ?: "Try again.")}}
         }
     }
-
-    private fun addPackageRow(item: InstalledPackage) {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(10), 0, dp(10))
-        }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val icon = ImageView(this).apply {
-            setImageDrawable(packageManager.getApplicationIcon(item.packageName))
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-            contentDescription = item.label
-        }
-        row.addView(icon)
-        val details = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, dp(8), 0)
-        }
-        details.addView(TextView(this).apply { text = item.label; textSize = 16f })
-        details.addView(TextView(this).apply {
-            text = "${item.packageName}\nVersion ${item.versionName ?: "unknown"} (${item.versionCode}) • ${formatBytes(item.totalSourceBytes)} • ${if (item.isSplitPackage) "Split APK" else "Single APK"} • ABI: ${item.nativeAbis.sorted().joinToString().ifEmpty { "no native libraries" }}"
-            textSize = 11f
-        })
-        row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-        card.addView(row)
-
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-        }
-        actions.addView(Button(this).apply {
-            text = "Analyze"
-            minHeight = dp(44)
-            setOnClickListener { analyzePackage(item) }
-        })
-        actions.addView(Button(this).apply {
-            text = "Export"
-            minHeight = dp(44)
-            setOnClickListener {
-                selected = item
-                val suffix = if (item.isSplitPackage) ".apks" else ".apk"
-                savePackage.launch(item.packageName.replace('.', '_') + suffix)
-            }
-        })
-        card.addView(actions)
-        content.addView(card)
-        content.addView(View(this).apply { setBackgroundColor(0xFFE3E7ED.toInt()) },
-            LinearLayout.LayoutParams(-1, dp(1)))
-    }
-
-    private fun analyzePackage(item: InstalledPackage) {
-        progress.visibility = View.VISIBLE
-        worker.execute {
-            try {
-                val report = CompatibilityInspector(this).inspect(item.baseApkPath, item.nativeAbis)
-                val message = buildString {
-                    append("Compatibility: ").append(report.status.name.replace('_', ' '))
-                    if (report.reasons.isNotEmpty()) append("\n").append(report.reasons.joinToString("\n"))
-                    if (report.missingRequirements.isNotEmpty()) {
-                        append("\nEvidence needed: ").append(report.missingRequirements.joinToString("; "))
-                    }
-                }
-                runOnUiThread {
-                    progress.visibility = View.GONE
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                }
-            } catch (error: Exception) {
-                runOnUiThread {
-                    progress.visibility = View.GONE
-                    Toast.makeText(this, "Analysis unavailable: ${error.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
-    private fun formatBytes(bytes: Long): String = when {
-        bytes >= 1024L * 1024 * 1024 -> "%.2f GB".format(bytes / (1024.0 * 1024 * 1024))
-        bytes >= 1024L * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024))
-        else -> "$bytes B"
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    override fun onDestroy() {
-        worker.shutdown()
-        super.onDestroy()
-    }
+    private fun busy(value:Boolean,message:String="Ready"){progress.visibility=if(value) View.VISIBLE else View.GONE;status.text=message}
+    private fun heading(title:String,subtitle:String){page.addView(text(title,25f,true,ink));page.addView(text(subtitle,13f,false,muted).apply{setPadding(0,dp(5),0,dp(18))})}
+    private fun section(value:String){page.addView(text(value,16f,true,ink).apply{setPadding(0,dp(20),0,dp(10))})}
+    private fun stat(title:String,value:String,foot:String)=columnCard().apply{addView(text(title,9f,true,muted));addView(text(value,22f,true,accent).apply{setPadding(0,dp(8),0,dp(4))});addView(text(foot,10f,false,muted))}
+    private fun action(title:String,sub:String,cta:String,click:()->Unit){columnCard().also{it.addView(text(title,15f,true,ink));it.addView(text(sub,12f,false,muted).apply{setPadding(0,dp(5),0,dp(8))});it.addView(button(cta,click));page.addView(it);page.addView(space(9))}}
+    private fun info(title:String,value:String,foot:String){page.addView(card(title,value,foot));page.addView(space(9))}
+    private fun card(title:String,value:String,foot:String)=columnCard().apply{addView(text(title,14f,true,ink));addView(text(value,13f,true,accent).apply{setPadding(0,dp(5),0,dp(4))});addView(text(foot,11f,false,muted))}
+    private fun columnCard()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(14),dp(14),dp(14),dp(12));background=shape(surface,16,stroke);elevation=dp(1).toFloat()}
+    private fun text(s:String,size:Float,bold:Boolean,color:Int)=TextView(this).apply{text=s;textSize=size;setTextColor(color);if(bold)setTypeface(typeface,Typeface.BOLD)}
+    private fun button(s:String,click:()->Unit)=Button(this).apply{text=s;textSize=12f;isAllCaps=false;minHeight=dp(40);setOnClickListener{click()}}
+    private fun space(h:Int)=View(this).apply{layoutParams=LinearLayout.LayoutParams(-1,dp(h))}
+    private fun shape(color:Int,r:Int,border:Int?=null)=GradientDrawable().apply{setColor(color);cornerRadius=dp(r).toFloat();if(border!=null)setStroke(dp(1),border)}
+    private fun message(title:String,body:String){AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("OK",null).show()}
+    private fun formatBytes(n:Long)=when{n>=1073741824L->"%.2f GB".format(n/1073741824.0);n>=1048576L->"%.1f MB".format(n/1048576.0);else->"$n B"}
+    private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+    override fun onDestroy(){worker.shutdown();super.onDestroy()}
 }
