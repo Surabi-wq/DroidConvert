@@ -1,6 +1,6 @@
 package com.droidconvert
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -20,7 +20,7 @@ import com.droidconvert.core.PackageInventory
 import java.io.File
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var content: LinearLayout
     private lateinit var progress: ProgressBar
