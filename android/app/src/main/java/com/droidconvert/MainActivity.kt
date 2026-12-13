@@ -175,6 +175,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun appPage() {
         heading("Installed applications","${apps.size} packages detected on this device.")
+        info("Export formats","Single APK → .apk  ·  Split APK → .apks","Split exports retain the original base and split components. Use Install package in Export history to install through Android.")
         val search=EditText(this).apply {
             hint="Search app name or package ID"; setSingleLine(true); textSize=14f; setTextColor(ink); setHintTextColor(muted)
             setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface,13,stroke); setText(query)
@@ -238,10 +239,22 @@ class MainActivity : ComponentActivity() {
             val actions=LinearLayout(this).apply{gravity=Gravity.END}
             actions.addView(button("Details"){showDetails(item)})
             actions.addView(button("Analyze"){analyze(item)})
-            actions.addView(button("Export"){selected=item;pendingOutputName=item.packageName.replace('.','_')+if(item.isSplitPackage) ".apks" else ".apk";savePackage.launch(pendingOutputName)})
+            actions.addView(button("Export"){selected=item;pendingOutputName=packageExportFileName(item);savePackage.launch(pendingOutputName)})
             c.addView(actions); rows.addView(c); rows.addView(space(9))
         }
     }
+    private fun packageExportFileName(item: InstalledPackage): String {
+        val label = item.label.trim()
+            .replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
+            .replace(Regex("\\s+"), "_")
+            .trim('_', '.', ' ')
+            .take(64)
+            .ifBlank { "Application" }
+        val packageId = item.packageName.replace('.', '_')
+        val extension = if (item.isSplitPackage) ".apks" else ".apk"
+        return "${label}_${packageId}$extension"
+    }
+
     private fun visiblePackages(): List<InstalledPackage> = apps.filter {
         (it.label.contains(query, true) || it.packageName.contains(query, true)) &&
             (packageFilter == "All" || (packageFilter == "Split APK" && it.isSplitPackage) || (packageFilter == "Single APK" && !it.isSplitPackage))
