@@ -11,6 +11,7 @@ class CompatibilityAnalyzerTest {
         )
         assertEquals(CompatibilityStatus.COMPATIBLE, result.status)
     }
+
     @Test fun lowerRuntimeApiIsIncompatible() {
         val result = CompatibilityAnalyzer.analyze(
             ApkRequirements(34, setOf("arm64-v8a"), emptySet(), false),
@@ -18,11 +19,28 @@ class CompatibilityAnalyzerTest {
         )
         assertEquals(CompatibilityStatus.INCOMPATIBLE, result.status)
     }
+
     @Test fun absentEvidenceIsUnknown() {
         val result = CompatibilityAnalyzer.analyze(
             ApkRequirements(null, null, null, null),
             RuntimeFacts(null, null, null, null)
         )
         assertEquals(CompatibilityStatus.UNKNOWN, result.status)
+    }
+
+    @Test fun partialEvidenceDoesNotProduceFalseCompatibleResult() {
+        val result = CompatibilityAnalyzer.analyze(
+            ApkRequirements(26, setOf("arm64-v8a"), emptySet(), null),
+            RuntimeFacts(35, setOf("arm64-v8a"), emptySet(), true)
+        )
+        assertEquals(CompatibilityStatus.PARTIALLY_COMPATIBLE, result.status)
+    }
+
+    @Test fun knownAbiConflictRemainsIncompatibleWithOtherUnknownEvidence() {
+        val result = CompatibilityAnalyzer.analyze(
+            ApkRequirements(26, setOf("x86"), emptySet(), null),
+            RuntimeFacts(35, setOf("arm64-v8a"), emptySet(), true)
+        )
+        assertEquals(CompatibilityStatus.INCOMPATIBLE, result.status)
     }
 }
