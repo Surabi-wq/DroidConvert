@@ -2,26 +2,52 @@
 
 Last updated: 2026-12-13
 
+## Android application
+
+| Area | Status |
+|---|---|
+| Multi-page navigation | Implemented: Dashboard, Installed Applications, Compatibility Analyzer and Settings |
+| Visual system | Implemented: consistent spacing, cards, typography hierarchy, surfaces, borders and blue accent |
+| Light and dark appearance | Implemented: Android system theme resources plus runtime palette selection |
+| Dashboard | Implemented: detected package count, aggregate APK source size, device-volume free-space context, quick actions and truthful empty activity state |
+| Installed applications | Implemented: app icon, label, package ID, version-independent size/type summary, search by label/package ID, name/size sorting, analyze and export actions |
+| Compatibility Analyzer | Implemented: package selection and detailed findings/evidence dialog using the existing analyzer |
+| Export feedback | Implemented: busy indicator, status line, success/error dialog, Android document picker and existing read-back verification |
+| Settings and capability disclosure | Implemented: theme behavior, export verification and explicit disclosure of unavailable features |
+| Persistent export history | Not implemented; dashboard intentionally shows an empty state rather than fabricated activity |
+| Application private-data backup/restore | Not implemented; private app data is not represented as exportable |
+| APK repackaging/conversion studio | Not implemented |
+| Full split/base APK visual breakdown | Not implemented; current UI identifies single versus split package and exports verified APKS archive |
+| Responsive validation | Layout uses scrollable native Android views and weighted navigation; physical-device/resolution testing remains pending |
+| Accessibility audit | Basic content descriptions and readable hierarchy added; TalkBack, contrast and large-font audit pending |
+| UI instrumentation tests | Pending |
+| Physical-device runtime verification | Pending |
+
+## Package inventory and export
+
 | Feature | Status |
 |---|---|
 | Installed Android package inventory | Implemented using PackageManager; package-level access failures are isolated |
-| Label, package ID, version, source size and icon | Integrated into Android inventory UI |
+| Label, package ID, version, source size and icon | Integrated into Android inventory |
 | Base and split APK detection | Implemented from PackageManager source paths |
 | Native ABI discovery | Implemented by inspecting APK ZIP library paths |
 | Single APK export | SAF Create Document UI; streamed copy; SHA-256 and read-back verification |
-| Split APK export | SAF Create Document UI; APKS-style ZIP retains base and split APK bytes, then verifies component hashes and manifest after reading the selected destination back |
-| Archive manifest and component hashes | Implemented; builder and verifier unit tests included |
+| Split APK export | SAF Create Document UI; APKS-style ZIP retains base and split APK bytes, then verifies component hashes and manifest after reading destination back |
 | APK signature verification | Not implemented; exported APK bytes are not modified |
-| Compatibility analysis | Analyzer is integrated with an Analyze action; reads minSdk, declared required features, APK native ABIs, Android API, device features and Google Play Services availability. Unknown declarations remain unknown; this is not a full emulator prediction; decision tests included |
-| User-selected document/media export and backup history | Not implemented |
+| Compatibility analysis | Static analyzer integrated into UI; reads minSdk, required features, APK native ABIs, Android API, device features and Google Play Services availability. This is not a full runtime/emulator prediction |
+
+## Windows companion
+
+| Feature | Status |
+|---|---|
 | Windows ADB install bridge | Implemented in .NET 8 CLI |
-| Windows Android Emulator orchestration | Implemented in CLI source: starts configured AVD, waits for boot, validates package IDs, installs single APK or hash-verified DroidConvert APKS, verifies installed package and optionally launches it |
+| Windows Android Emulator orchestration | Starts configured AVD, waits for boot, validates package IDs, installs single APK or hash-verified DroidConvert APKS, verifies installed package and optionally launches it |
 | Windows emulator setup | PowerShell provisioning script added; requires Android Studio SDK command-line tools and hardware virtualization |
 | Windows EXE distribution | CI publishes self-contained win-x64 single-file launcher and runs a published-EXE help smoke test; emulator and Android SDK are separate prerequisites; emulator runtime verification pending |
 | Native Windows porting | Not implemented; requires source code and application-specific port |
-| Device-level functional, integration and performance testing | Pending; no physical Android device test claimed |
-| Release APK build and naming | CI is configured to build an unsigned release APK and publish it as DroidConvert-release-unsigned.apk; signing with the user's private release key is still pending and the artifact must not be treated as install-ready until signed |
 
-| Windows APKS input hardening | Duplicate ZIP entries, unsafe paths, malformed SHA-256 values, oversized components, hash/size mismatches and split sets without base.apk are rejected |\n\n## Verification policy
+## Verification policy
 
-A CI run marked successful proves only that the configured build and automated tests completed for that commit. It does not prove runtime behavior on physical devices or Windows emulator configurations. Release readiness requires device and integration evidence.
+A CI run marked successful proves only that the configured build and automated tests completed for that commit. It does not prove runtime behavior on physical devices, accessibility compliance or responsive behavior across all screen sizes. UI instrumentation, physical-device and integration evidence are still required before calling the UI production-ready.
+
+No APK release artifact is being generated as part of this UI/UX maturation task.
