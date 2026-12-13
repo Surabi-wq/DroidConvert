@@ -67,9 +67,9 @@ public partial class MainWindow : Window
     private async void Extract_Click(object sender, RoutedEventArgs e)
     {
         if (_files.Count == 0) return;
-        var picker = new System.Windows.Forms.FolderBrowserDialog { Description = "Choose a destination folder", UseDescriptionForTitle = true, SelectedPath = _lastOutput, ShowNewFolderButton = true };
-        if (picker.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
-        _lastOutput = picker.SelectedPath;
+        var picker = new OpenFolderDialog { Title = "Choose a destination folder", InitialDirectory = Directory.Exists(_lastOutput) ? _lastOutput : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Multiselect = false };
+        if (picker.ShowDialog(this) != true) return;
+        _lastOutput = picker.FolderName;
         _cancellation = new CancellationTokenSource();
         var token = _cancellation.Token;
         ExtractButton.IsEnabled = false;
