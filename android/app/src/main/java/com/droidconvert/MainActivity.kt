@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
 
     private val savePackage = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val item = selected
+        val outputName = pendingOutputName
         if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
         busy(true, "Exporting ${item.label}…")
         worker.execute {
@@ -52,10 +53,10 @@ class MainActivity : ComponentActivity() {
                     val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver)
                     "Verified ${formatBytes(result.bytes)} · SHA-256 checked."
                 }
-                addHistory(pendingOutputName, uri.toString(), true, message)
+                addHistory(outputName, uri.toString(), true, message)
                 runOnUiThread { busy(false, "Export complete"); message("Export complete", message) }
             } catch (e: Exception) {
-                addHistory(pendingOutputName, uri.toString(), false, e.message ?: "Choose another destination.")
+                addHistory(outputName, uri.toString(), false, e.message ?: "Choose another destination.")
                 runOnUiThread { busy(false, "Export failed"); message("Export failed", e.message ?: "Choose another destination.") }
             }
         }
