@@ -24,7 +24,7 @@ public partial class MainWindow : Window
 
     private void AddFiles_Click(object sender, RoutedEventArgs e)
     {
-        var picker = new OpenFileDialog { Title = "Select Android package archives", Filter = "Supported archives|*.apk;*.apks;*.apkm;*.xapk;*.zip|All files|*.*", Multiselect = true };
+        var picker = new OpenFileDialog { Title = "Select Android package archives", Filter = "Supported packages|*.apk;*.apks;*.apkm;*.xapk;*.zip;*.aab|All files|*.*", Multiselect = true };
         if (picker.ShowDialog() == true) AddPaths(picker.FileNames);
     }
 
@@ -35,7 +35,7 @@ public partial class MainWindow : Window
         {
             if (!File.Exists(path) || !known.Add(path)) continue;
             var ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext is not (".apk" or ".apks" or ".apkm" or ".xapk" or ".zip"))
+            if (ext is not (".apk" or ".apks" or ".apkm" or ".xapk" or ".zip" or ".aab"))
             {
                 StatusText.Text = "Skipped unsupported file: " + Path.GetFileName(path);
                 continue;
@@ -133,6 +133,86 @@ public partial class MainWindow : Window
         stream.Position = centralDirectoryOffset - 16;
         Span<byte> foundMagic = stackalloc byte[16];
         return stream.Read(foundMagic) == 16 && foundMagic.SequenceEqual(magic);
+    }
+
+
+    private async void BuildUniversalApk_Click(object sender, RoutedEventArgs e)
+    {
+        string bundlePath;
+        if (FilesList.SelectedItems.Count == 1 && FilesList.SelectedItem is QueuedFile selected &&
+            Path.GetExtension(selected.FullPath).Equals(".aab", StringComparison.OrdinalIgnoreCase))
+        {
+            bundlePath = selected.FullPath;
+        }
+        else
+        {
+            var bundlePicker = new OpenFileDialog
+            {
+                Title = "Select the original Android App Bundle",
+                Filter = "Android App Bundle (*.aab)|*.aab",
+                Multiselect = false
+            };
+            if (bundlePicker.ShowDialog(this) != true) return;
+            bundlePath = bundlePicker.FileName;
+        }
+
+        var toolPicker = new OpenFileDialog
+        {
+            Title = "Select the official bundletool JAR",
+            Filter = "Java archive (*.jar)|*.jar",
+            Multiselect = false
+        };
+        if (toolPicker.ShowDialog(this) != true) return;
+
+        var outputPicker = new SaveFileDialog
+        {
+            Title = "Save universal APK",
+            Filter = "Android application package (*.apk)|*.apk",
+            FileName = Path.GetFileNameWithoutExtension(bundlePath) + "_universal.apk",
+            DefaultExt = ".apk",
+            AddExtension = true
+        };
+        if (outputPicker.ShowDialog(this) != true) return;
+
+        var signingChoice = MessageBox.Show(this,
+            "bundletool will use its default debug signing key because no publisher keystore was supplied. The resulting APK is a genuine universal APK, but it will NOT be signed with the original Play App Signing key and cannot update the Play-installed app. Continue?",
+            "Universal APK · signing notice", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (signingChoice != MessageBoxResult.OK) return;
+
+        _cancellation = new CancellationTokenSource();
+        var token = _cancellation.Token;
+        CancelButton.Visibility = Visibility.Visible;
+        ExtractButton.IsEnabled = false;
+        WorkProgress.Visibility = Visibility.Visible;
+        WorkProgress.IsIndeterminate = true;
+        StatusText.Text = "Preparing universal APK build…";
+        var progress = new Progress<string>(message => StatusText.Text = message);
+        try
+        {
+            await UniversalApkBuilder.BuildFromBundleAsync(bundlePath, toolPicker.FileName, outputPicker.FileName, token, progress);
+            StatusText.Text = "Universal APK created: " + Path.GetFileName(outputPicker.FileName);
+            MessageBox.Show(this,
+                "A universal APK was generated and structurally validated. It was signed using bundletool's default debug key. It may be installed as a fresh app, but cannot update the original Play-signed installation.",
+                "DroidConvert · Build complete", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "Universal APK build cancelled; partial output removed.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Universal APK build failed.";
+            MessageBox.Show(this, ex.Message, "DroidConvert · Universal APK error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _cancellation.Dispose();
+            _cancellation = null;
+            CancelButton.Visibility = Visibility.Collapsed;
+            WorkProgress.Visibility = Visibility.Collapsed;
+            WorkProgress.IsIndeterminate = false;
+            UpdateSummary();
+        }
     }
 
     private void Remove_Click(object sender, RoutedEventArgs e)
