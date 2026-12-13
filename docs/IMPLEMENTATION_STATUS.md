@@ -46,11 +46,11 @@ Last updated: 2026-12-13
 | Windows ADB install bridge | Implemented in .NET 8 CLI |
 | Windows Android Emulator orchestration | Starts configured AVD, waits for boot, validates package IDs, installs single APK or hash-verified DroidConvert APKS, verifies installed package and optionally launches it |
 | Windows emulator setup | PowerShell provisioning script added; requires Android Studio SDK command-line tools and hardware virtualization |
-| Windows EXE distribution | CI publishes self-contained win-x64 single-file launcher and runs a published-EXE help smoke test; emulator and Android SDK are separate prerequisites; emulator runtime verification pending |
-| Native Windows porting | Not implemented; requires source code and application-specific port |
+| Windows EXE distribution | CI publishes a branded self-contained WPF desktop extractor as `DroidConvert.exe`; accepts APK/APKS/APKM/XAPK/ZIP, drag-and-drop, multi-file extraction, progress and cancellation. A separate CLI EXE bridges ADB/Android Emulator installation; runtime emulator test still requires an installed SDK/AVD |
+| Native Windows porting | Not implemented; Android APK code cannot be mechanically converted into a native Windows EXE/DLL. The Windows desktop EXE is a separate extractor application; Android native `.so` libraries remain Android binaries |
 
 ## Verification policy
 
 A CI run marked successful proves only that the configured build and automated tests completed for that commit. It does not prove runtime behavior on physical devices, accessibility compliance or responsive behavior across all screen sizes. UI instrumentation, physical-device and integration evidence are still required before calling the UI production-ready.
 
-No APK release artifact is being generated as part of this UI/UX maturation task. The current phase adds application details, inventory controls, searchable/filterable local export history with a best-effort open-file action, and accessibility improvements; progress reporting and cooperative cancellation are now implemented for all three export paths; full conversion workflow and Conversion Studio remain separate engineering tasks.
+The Windows desktop extractor is now part of the product source and CI build. No APK release artifact is being generated as part of this work. The current phase adds application details, inventory controls, searchable/filterable local export history with a best-effort open-file action, and accessibility improvements; progress reporting and cooperative cancellation are now implemented for all three export paths; full conversion workflow and Conversion Studio remain separate engineering tasks.
