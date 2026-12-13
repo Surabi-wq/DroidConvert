@@ -138,18 +138,20 @@ public partial class MainWindow : Window
 
     private async void BuildUniversalApk_Click(object sender, RoutedEventArgs e)
     {
-        string bundlePath;
-        if (FilesList.SelectedItems.Count == 1 && FilesList.SelectedItem is QueuedFile selected &&
-            !Path.GetExtension(selected.FullPath).Equals(".aab", StringComparison.OrdinalIgnoreCase))
+        string? bundlePath = null;
+        string? apkSetPath = null;
+        if (FilesList.SelectedItems.Count == 1 && FilesList.SelectedItem is QueuedFile selectedInput)
         {
-            MessageBox.Show(this,
-                "An installed split set or .apks/.apkm/.xapk archive cannot be losslessly reversed into the original universal APK. Select the original publisher/build .aab file instead. DroidConvert will not fabricate a merged APK from unrelated ZIP entries.",
-                "Original AAB required", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        if (FilesList.SelectedItems.Count == 1 && FilesList.SelectedItem is QueuedFile selectedBundle)
-        {
-            bundlePath = selectedBundle.FullPath;
+            var extension = Path.GetExtension(selectedInput.FullPath);
+            if (extension.Equals(".aab", StringComparison.OrdinalIgnoreCase)) bundlePath = selectedInput.FullPath;
+            else if (extension.Equals(".apks", StringComparison.OrdinalIgnoreCase)) apkSetPath = selectedInput.FullPath;
+            else
+            {
+                MessageBox.Show(this,
+                    "A split APK/APKM/XAPK or installed split set cannot be losslessly reversed into a universal APK. A .apks archive can only provide a universal APK if it already contains universal.apk. Otherwise, select the original publisher/build .aab file.",
+                    "Universal APK source required", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
         }
         else
         {
@@ -163,28 +165,34 @@ public partial class MainWindow : Window
             bundlePath = bundlePicker.FileName;
         }
 
-        var toolPicker = new OpenFileDialog
+        string? bundleToolPath = null;
+        if (apkSetPath is null)
         {
-            Title = "Select the official bundletool JAR",
-            Filter = "Java archive (*.jar)|*.jar",
-            Multiselect = false
-        };
-        if (toolPicker.ShowDialog(this) != true) return;
+            var toolPicker = new OpenFileDialog
+            {
+                Title = "Select the official bundletool JAR",
+                Filter = "Java archive (*.jar)|*.jar",
+                Multiselect = false
+            };
+            if (toolPicker.ShowDialog(this) != true) return;
+            bundleToolPath = toolPicker.FileName;
 
+            var signingChoice = MessageBox.Show(this,
+                "bundletool will use its default debug signing key because no publisher keystore was supplied. The resulting APK is a genuine universal APK, but it will NOT be signed with the original Play App Signing key and cannot update the Play-installed app. Continue?",
+                "Universal APK · signing notice", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+            if (signingChoice != MessageBoxResult.OK) return;
+        }
+
+        var sourceName = apkSetPath ?? bundlePath!;
         var outputPicker = new SaveFileDialog
         {
             Title = "Save universal APK",
             Filter = "Android application package (*.apk)|*.apk",
-            FileName = Path.GetFileNameWithoutExtension(bundlePath) + "_universal.apk",
+            FileName = Path.GetFileNameWithoutExtension(sourceName) + "_universal.apk",
             DefaultExt = ".apk",
             AddExtension = true
         };
         if (outputPicker.ShowDialog(this) != true) return;
-
-        var signingChoice = MessageBox.Show(this,
-            "bundletool will use its default debug signing key because no publisher keystore was supplied. The resulting APK is a genuine universal APK, but it will NOT be signed with the original Play App Signing key and cannot update the Play-installed app. Continue?",
-            "Universal APK · signing notice", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-        if (signingChoice != MessageBoxResult.OK) return;
 
         _cancellation = new CancellationTokenSource();
         var token = _cancellation.Token;
@@ -197,11 +205,20 @@ public partial class MainWindow : Window
         var progress = new Progress<string>(message => StatusText.Text = message);
         try
         {
-            await UniversalApkBuilder.BuildFromBundleAsync(bundlePath, toolPicker.FileName, outputPicker.FileName, token, progress);
-            StatusText.Text = "Universal APK created: " + Path.GetFileName(outputPicker.FileName);
-            MessageBox.Show(this,
-                "A universal APK was generated and structurally validated. It was signed using bundletool's default debug key. It may be installed as a fresh app, but cannot update the original Play-signed installation.",
-                "DroidConvert · Build complete", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (apkSetPath is not null)
+            {
+                await UniversalApkBuilder.ExtractExistingUniversalFromApkSetAsync(apkSetPath, outputPicker.FileName, token, progress);
+                StatusText.Text = "Universal APK extracted: " + Path.GetFileName(outputPicker.FileName);
+                MessageBox.Show(this, "The APK set already contained universal.apk. DroidConvert extracted it and checked its APK structure without changing its signature.", "DroidConvert · Universal APK ready", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else
+            {
+                await UniversalApkBuilder.BuildFromBundleAsync(bundlePath!, bundleToolPath!, outputPicker.FileName, token, progress);
+                StatusText.Text = "Universal APK created: " + Path.GetFileName(outputPicker.FileName);
+                MessageBox.Show(this,
+                    "A universal APK was generated and structurally validated. It was signed using bundletool's default debug key. It may be installed as a fresh app, but cannot update the original Play-signed installation.",
+                    "DroidConvert · Build complete", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
         catch (OperationCanceledException)
         {
