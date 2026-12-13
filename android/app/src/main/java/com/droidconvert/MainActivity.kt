@@ -330,6 +330,7 @@ class MainActivity : ComponentActivity() {
         if (matching.isEmpty()) { rows.addView(card("No matching export records", "Adjust the search or outcome filter.", "Cancelled document-picker operations are not recorded as export attempts.")); return }
         matching.forEach { item ->
             val success = item.optBoolean("success", false)
+            val outcome = item.optString("outcome", if (success) "completed" else "failed")
             val stamp = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.optLong("timestamp")))
             val fileName = item.optString("fileName", "Export")
             val c = columnCard()
