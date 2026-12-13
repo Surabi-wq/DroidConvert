@@ -14,8 +14,8 @@ object ApksArchiveBuilder {
     fun write(inputs: List<ApkArchiveInput>, destination: OutputStream, control: ExportControl = ExportControl()): ArchiveReceipt {
         require(inputs.isNotEmpty()) { "At least one APK component is required" }
         require(inputs.count { it.role == "base" } == 1) { "Exactly one base APK is required" }
-        require(inputs.all { it.file.isFile && it.file.canRead() }) { "Every APK component must be readable" }
         require(inputs.map { it.role }.distinct().size == inputs.size) { "Component roles must be unique" }
+        inputs.forEach { input -> ApkSourceValidator.validate(input.file, requireManifest = input.role == "base") }
 
         val digests = linkedMapOf<String, String>()
         val manifestItems = mutableListOf<String>()
