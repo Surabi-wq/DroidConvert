@@ -25,6 +25,7 @@ class SystemAccessActivity : ComponentActivity() {
             SystemWideFileAccessManager(this).takeTreeGrant(uri, flags)
         }.onSuccess { refresh() }.onFailure { status.text = "SAF grant failed: ${it.message}" }
     }
+    private val mediaPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
     private val requestCode = 7301
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, _ -> if (code == requestCode) refresh() }
     private lateinit var status: TextView
@@ -48,7 +49,7 @@ class SystemAccessActivity : ComponentActivity() {
                 Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
                 else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
-            requestPermissions(permissions, 7302)
+            mediaPermissionRequest.launch(permissions)
         })
         root.addView(action("Manage all files access") {
             val intent = SystemWideFileAccessManager(this).allFilesAccessSettingsIntent()
@@ -116,11 +117,6 @@ class SystemAccessActivity : ComponentActivity() {
         status.text = grant?.let { "Persisted SAF directory: ${it.uri}\nRead: ${it.read} · Write: ${it.write}" } ?: "No persisted SAF directory grant."
     }
 
-    @Deprecated("Deprecated in Android API; retained for older Android runtime permission callbacks.")
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 7302) refresh()
-    }
 
     override fun onDestroy() {
         shizukuClient.clearStateListener()
