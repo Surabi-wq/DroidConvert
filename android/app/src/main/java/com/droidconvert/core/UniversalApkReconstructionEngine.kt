@@ -7,11 +7,11 @@ import java.io.File
  * APK-only export gate.
  *
  * A single installed APK is already a standalone package and is copied byte-for-byte.
- * Installed split APKs are inspected as a complete component set. They are not merged
- * by concatenating ZIP entries: Android does not expose the original AAB module graph,
- * bundle config, resource merge instructions or feature-fusion declarations from the
- * installed files. Until those build inputs are available, creating a universal APK
- * would risk silently dropping resources, code, ABI libraries or dynamic features.
+ * Installed split APKs are inspected as a complete component set and can be
+ * reconstructed from the modules actually installed on this device using ARSCLib's
+ * binary module merger. The original AAB is not required for this installed-module
+ * reconstruction, but features that were never installed cannot be recovered from
+ * device files. The final APK is accepted only after structural and signature checks.
  */
 object UniversalApkReconstructionEngine {
     fun inspectInstalled(item: InstalledPackage, context: Context): InstalledSplitAnalysis {
