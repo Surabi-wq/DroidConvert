@@ -108,7 +108,23 @@ class MainActivity : ComponentActivity() {
                 require(!item.isSplitPackage) {
                     UniversalApkReconstructionEngine.inspectInstalled(item, this).toUserReport()
                 }
-                val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver, control)
+                val installedSource = File(item.baseApkPath)
+                var shizukuTemporaryCopy: File? = null
+                val exportSource = if (installedSource.isFile && installedSource.canRead()) {
+                    installedSource
+                } else {
+                    val shizuku = ShizukuFileAccessSession.current()
+                        ?: throw SecurityException("The installed APK path is not readable by DroidConvert. Connect and authorize Shizuku in Settings > System Access Center, then retry.")
+                    val temporary = File(cacheDir, "droidconvert-shizuku-export-${item.packageName.replace('.', '_')}.apk")
+                    shizuku.copyFileTo(item.baseApkPath, temporary) { control.cancelled.get() }
+                    shizukuTemporaryCopy = temporary
+                    temporary
+                }
+                val result = try {
+                    ApkExporter.export(exportSource, uri, contentResolver, control)
+                } finally {
+                    shizukuTemporaryCopy?.delete()
+                }
                 val summary = "Single APK exported · ${formatBytes(result.bytes)} · SHA-256 read-back verified. Original APK bytes and signature preserved."
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {
