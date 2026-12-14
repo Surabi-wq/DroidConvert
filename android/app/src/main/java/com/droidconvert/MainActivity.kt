@@ -484,7 +484,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun isApkSetFile(fileName: String): Boolean =\n        fileName.endsWith(".apks", ignoreCase = true) || fileName.endsWith(".zip", ignoreCase = true)\n\n    private fun installExportedFile(destination: String, fileName: String) {
+    private fun isApkSetFile(fileName: String): Boolean =
+        fileName.endsWith(".apks", ignoreCase = true) || fileName.endsWith(".zip", ignoreCase = true)
+
+    private fun installExportedFile(destination: String, fileName: String) {
         val uri = runCatching { android.net.Uri.parse(destination) }.getOrNull()
         if (uri == null || destination.isBlank()) {
             message("File location unavailable", "The saved export destination could not be read.")
@@ -503,7 +506,9 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        // SAF providers and file managers may append .zip to a valid .apks archive name.\n        // Detect both extensions so the ZIP is never submitted as if it were a single base APK.\n        val splitArchive = isApkSetFile(fileName)
+        // SAF providers and file managers may append .zip to a valid .apks archive name.
+        // Detect both extensions so the ZIP is never submitted as if it were a single base APK.
+        val splitArchive = isApkSetFile(fileName)
         busy(true, "Preparing package installation…")
         worker.execute {
             try {
