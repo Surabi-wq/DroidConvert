@@ -51,7 +51,7 @@ internal static class UniversalApkBuilder
         if (apk.GetEntry("AndroidManifest.xml") is null)
             throw new InvalidDataException("APK validation failed: AndroidManifest.xml is missing.");
         if (!apk.Entries.Any(entry => System.Text.RegularExpressions.Regex.IsMatch(
-                entry.FullName, @"(^|/)classes(\\d*)\\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+                entry.FullName, @"(^|/)classes(\d*)\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
             throw new InvalidDataException("APK validation failed: no DEX bytecode was found.");
         var nativeLibraries = apk.Entries
             .Where(entry => entry.FullName.StartsWith("lib/", StringComparison.OrdinalIgnoreCase) &&
