@@ -515,7 +515,7 @@ class MainActivity : ComponentActivity() {
         val installPermission = if (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) "Allowed by Android" else "Not allowed yet"
         info("Package installation permission",installPermission,"Enable Allow from this source in Android Settings before using Install package. Android always controls the final confirmation and compatibility checks.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
-        info("Version","DroidConvert 0.1.0","Application-data backup and APK repackaging are not implemented yet. Export attempt history is stored locally on this device.")
+        info("Version","DroidConvert 0.2.0","Application-data backup and APK repackaging are not implemented yet. Export attempt history is stored locally on this device.")
     }
     private fun scan() {
         busy(true,"Scanning installed applications…")
