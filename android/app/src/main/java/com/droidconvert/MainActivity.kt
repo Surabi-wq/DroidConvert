@@ -673,7 +673,7 @@ class MainActivity : ComponentActivity() {
         val installPermission = if (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) "Allowed by Android" else "Not allowed yet"
         info("Package installation permission",installPermission,"Enable Allow from this source in Android Settings before using Install package. Android always controls the final confirmation and compatibility checks.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
-        info("Version","DroidConvert 0.4.0","Smart export preserves original single APKs and exports complete installed split sets. Universal APK builds require an original AAB or a prebuilt universal.apk; split-only installs are not falsely merged.")
+        info("Version","DroidConvert 0.6.0","Smart export preserves original single APKs and exports complete installed split sets. Universal APK builds require an original AAB or a prebuilt universal.apk; split-only installs are not falsely merged.")
     }
     private fun scan() {
         busy(true,"Scanning installed applications…")
