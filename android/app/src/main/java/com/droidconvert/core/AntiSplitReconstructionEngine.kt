@@ -79,12 +79,14 @@ object AntiSplitReconstructionEngine {
             require(modules.size == componentFiles.size) {
                 "ARSCLib loaded ${modules.size} modules for ${componentFiles.size} source APKs."
             }
-            val baseModules = modules.filter { it.isBaseModule() }
+            val baseModules = modules.filter { it.split == null }
             require(baseModules.size == 1) { "Expected exactly one base module; identified ${baseModules.size}." }
             modules.forEach { module ->
                 require(module.hasAndroidManifest()) { "Module ${module.moduleName} has no binary manifest." }
                 require(module.packageName == item.packageName) { "Module package mismatch: ${module.moduleName}." }
-                require(module.versionCode.toLong() == item.versionCode) { "Module version mismatch: ${module.moduleName}." }
+                val moduleVersion = module.versionCode.toLong() and 0xffffffffL
+                val expectedVersion = item.versionCode and 0xffffffffL
+                require(moduleVersion == expectedVersion) { "Module version mismatch: ${module.moduleName}." }
             }
             control.report(0, 1, "Merging binary resources, manifests, DEX and native files")
             val merged = bundle.mergeModules(true)
@@ -153,7 +155,9 @@ object AntiSplitReconstructionEngine {
     }
 
     private fun verifyMergedContents(inputs: List<File>, output: File) {
-        require(countDexFiles(output) > 0) { "Merged APK contains no DEX bytecode." }
+        val expectedDexCount = inputs.sumOf { countDexFiles(it) }
+        val actualDexCount = countDexFiles(output)
+        require(actualDexCount >= expectedDexCount) { "DEX merge is incomplete: expected at least $expectedDexCount DEX files, found $actualDexCount." }
         val missing = listNativeLibraries(inputs) - listNativeLibraries(listOf(output))
         require(missing.isEmpty()) { "Native library merge incomplete: ${missing.joinToString()}." }
     }
