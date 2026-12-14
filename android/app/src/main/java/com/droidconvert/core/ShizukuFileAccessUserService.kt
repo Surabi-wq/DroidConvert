@@ -2,6 +2,7 @@ package com.droidconvert.core
 
 import android.system.Os
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.Files
 
 /**
@@ -19,6 +20,25 @@ class ShizukuFileAccessUserService : IFileAccessService.Stub() {
     override fun canWrite(path: String?): Boolean {
         val file = safeFile(path) ?: return false
         return file.exists() && file.canWrite()
+    }
+
+    override fun fileSize(path: String?): Long {
+        val file = safeFile(path) ?: return -1L
+        return if (file.isFile && file.canRead()) file.length() else -1L
+    }
+
+    override fun readFileChunk(path: String?, offset: Long, maxBytes: Int): ByteArray {
+        require(maxBytes in 1..1_048_576) { "Chunk size must be between 1 byte and 1 MiB." }
+        require(offset >= 0L) { "Offset must not be negative." }
+        val file = safeFile(path) ?: throw SecurityException("Invalid source path.")
+        require(file.isFile && file.canRead()) { "Shizuku identity cannot read this file." }
+        if (offset >= file.length()) return ByteArray(0)
+        RandomAccessFile(file, "r").use { input ->
+            input.seek(offset)
+            val buffer = ByteArray(maxBytes)
+            val count = input.read(buffer)
+            return if (count <= 0) ByteArray(0) else buffer.copyOf(count)
+        }
     }
 
     override fun listDirectory(path: String?): Array<String> {
