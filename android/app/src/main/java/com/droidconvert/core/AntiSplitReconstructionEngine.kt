@@ -9,7 +9,7 @@ import com.android.apksig.ApkSigner
 import com.android.apksig.ApkVerifier
 import com.reandroid.apk.ApkBundle
 import com.reandroid.apk.ApkModule
-import com.reandroid.arsc.value.DataType
+import com.reandroid.arsc.value.ValueType
 import java.io.File
 import java.math.BigInteger
 import java.security.KeyPairGenerator
@@ -168,7 +168,7 @@ object AntiSplitReconstructionEngine {
             val iterator = application.getElements("meta-data")
             while (iterator.hasNext()) {
                 val element = iterator.next()
-                val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.dataAsString
+                val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.valueAsString
                 val fusedBaseMarker = name == "com.android.dynamic.apk.fused.modules" &&
                     element.searchAttributeByResourceId(ANDROID_VALUE_ID)?.dataAsString == "base"
                 if (name == "com.android.vending.splits") {
@@ -199,12 +199,11 @@ object AntiSplitReconstructionEngine {
         val value = metadata.searchAttributeByResourceId(ANDROID_VALUE_ID)
             ?: metadata.searchAttributeByResourceId(ANDROID_RESOURCE_ID)
             ?: return
-        if (value.dataType != DataType.REFERENCE) return
+        if (value.valueType != ValueType.REFERENCE) return
 
         val resource = module.tableBlock.getResource(value.data) ?: return
         for (entry in resource) {
-            val resourceValue = entry.resValue ?: continue
-            val path = resourceValue.dataAsString
+            val path = entry.valueAsString
             if (!path.isNullOrBlank()) module.zipEntryMap.remove(path)
             entry.setNull(true)
             entry.typeBlock?.parentSpecTypePair?.removeNullEntries(entry.id)
