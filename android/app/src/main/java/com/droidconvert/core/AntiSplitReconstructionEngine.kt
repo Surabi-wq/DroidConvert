@@ -147,7 +147,7 @@ object AntiSplitReconstructionEngine {
             val remove = mutableListOf<com.reandroid.arsc.chunk.xml.ResXmlElement>()
             while (iterator.hasNext()) {
                 val element = iterator.next()
-                val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.dataAsString
+                val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.getDataAsString()
                 if (name in SPLIT_METADATA_NAMES) remove += element
             }
             remove.forEach { application.remove(it) }
