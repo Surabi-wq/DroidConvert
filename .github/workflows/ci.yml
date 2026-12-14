@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies DroidConvert 0.3.0 with SAF file operations and Shizuku streaming export.
+# CI verifies DroidConvert 0.3.0 with recursive SAF browsing, file operations and Shizuku streaming export.
 
 on:
   push:
