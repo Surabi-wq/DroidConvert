@@ -35,9 +35,6 @@ class MainActivity : ComponentActivity() {
     private var packageFilter = "All"
     private var historyQuery = ""
     private var historyFilter = "All"
-    private val selectedPackageNames = linkedSetOf<String>()
-    private var pendingBatchApps: List<InstalledPackage> = emptyList()
-    private var pendingBatchOutputName = "DroidConvert_Batch.zip"
     private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     private val bg get() = if (dark) Color.rgb(16,24,39) else Color.rgb(247,248,250)
     private val surface get() = if (dark) Color.rgb(27,38,56) else Color.WHITE
@@ -134,35 +131,6 @@ class MainActivity : ComponentActivity() {
                     busy(false, if (cancelled) "Export cancelled" else "Export failed")
                     message(if (cancelled) "Export cancelled" else "Export failed", e.message ?: "Choose another destination.")
                 }
-            }
-        }
-    }
-
-    private val saveBatch = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        val batch = pendingBatchApps.toList()
-        val outputName = pendingBatchOutputName
-        if (uri == null || batch.isEmpty()) { busy(false, "Batch export cancelled"); return@registerForActivityResult }
-        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-        val control = newExportControl()
-        activeExportControl = control
-        showExportProgress("Preparing batch export…")
-        worker.execute {
-            try {
-                val inputs = batch.map { item -> BatchApkPackage(item.packageName, item.label, item.allApkPaths.map(::File)) }
-                val receipt = contentResolver.openOutputStream(uri)?.use { BatchApkArchiveBuilder.write(inputs, it, control) } ?: error("Cannot open the selected destination")
-                control.report(receipt.bytesWritten, receipt.bytesWritten, "Verifying saved batch archive")
-                val verified = contentResolver.openInputStream(uri)?.use { BatchApkArchiveVerifier.verify(it, receipt) } ?: error("Cannot read the saved archive for verification")
-                check(verified.verifiedApplications == batch.size)
-                check(verified.verifiedComponents == receipt.componentCount)
-                check(verified.verifiedBytes == receipt.bytesWritten)
-                val summary = "Verified ${verified.verifiedApplications} apps, ${verified.verifiedComponents} APK components · ${formatBytes(verified.verifiedBytes)} · SHA-256 checked."
-                addHistory(outputName, uri.toString(), true, summary)
-                runOnUiThread { activeExportControl = null; selectedPackageNames.clear(); busy(false, "Batch export complete"); render(); message("Batch export complete", summary) }
-            } catch (e: Exception) {
-                val cancelled = e is CancellationException
-                if (cancelled) deletePartialDestination(uri)
-                addHistory(outputName, uri.toString(), false, e.message ?: "Batch export failed.", if (cancelled) "cancelled" else "failed")
-                runOnUiThread { activeExportControl = null; busy(false, if (cancelled) "Batch export cancelled" else "Batch export failed"); message(if (cancelled) "Batch export cancelled" else "Batch export failed", e.message ?: "Choose another destination.") }
             }
         }
     }
@@ -322,12 +290,6 @@ class MainActivity : ComponentActivity() {
             val c=columnCard()
             val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
             row.addView(ImageView(this).apply{setImageDrawable(packageManager.getApplicationIcon(item.packageName));layoutParams=LinearLayout.LayoutParams(dp(44),dp(44));contentDescription="${item.label} application icon"})
-            val check = CheckBox(this).apply {
-                isChecked = item.packageName in selectedPackageNames
-                contentDescription = "Select ${item.label} for batch export"
-                setOnCheckedChangeListener { _, checked -> if (checked) selectedPackageNames.add(item.packageName) else selectedPackageNames.remove(item.packageName); updateBatchSelectionUi() }
-            }
-            row.addView(check)
             val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),0,0,0)}
             details.addView(text(item.label,15f,true,ink))
             details.addView(text("Version ${item.versionName ?: "Unknown"} · ${formatBytes(item.totalSourceBytes)}",12f,false,muted))
@@ -371,14 +333,6 @@ class MainActivity : ComponentActivity() {
     private fun updateBatchSelectionUi() {
         page.findViewWithTag<TextView>("batch_count")?.text = "${selectedPackageNames.size} applications selected"
         page.findViewWithTag<Button>("batch_export_button")?.text = "Export selected (${selectedPackageNames.size})"
-    }
-
-    private fun startBatchExport() {
-        val chosen = apps.filter { it.packageName in selectedPackageNames }
-        if (chosen.isEmpty()) { message("Nothing selected", "Select one or more applications using the checkboxes in the app list."); return }
-        pendingBatchApps = chosen
-        pendingBatchOutputName = "DroidConvert_Batch_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".zip"
-        saveBatch.launch(pendingBatchOutputName)
     }
 
     private fun showDetails(item: InstalledPackage) {
