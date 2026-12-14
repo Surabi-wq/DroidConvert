@@ -64,7 +64,7 @@ object UniversalApkReconstructionEngine {
             return base.copy(
                 missingComponents = (base.missingComponents + inaccessible.map { "App process cannot read installed component: $it. Grant Shizuku access or use an authorized SAF source where applicable." }).distinct(),
                 canProduceUniversalApk = false,
-                limitation = base.limitation + "\\n\\nShizuku is not connected or authorized; no privileged file read was attempted."
+                limitation = base.limitation + "\n\nShizuku is not connected or authorized; no privileged file read was attempted."
             )
         }
 
