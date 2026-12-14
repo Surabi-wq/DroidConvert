@@ -147,6 +147,7 @@ jobs:
             printf '%s\n' '{"supportedAbis":["x86_64"],"supportedLocales":["fr-FR"],"screenDensity":420,"sdkVersion":30}' > /tmp/fixture-device.json
             java -jar /tmp/bundletool.jar build-apks --bundle=android/split-fixture/build/outputs/bundle/release/split-fixture-release.aab --output=/tmp/split-fixture.apks --mode=default --device-spec=/tmp/fixture-device.json --ks=/tmp/fixture.keystore --ks-key-alias=fixture --ks-pass=pass:fixturepass --key-pass=pass:fixturepass --overwrite
             java -jar /tmp/bundletool.jar extract-apks --apks=/tmp/split-fixture.apks --output-dir=/tmp/split-fixture-apks --device-spec=/tmp/fixture-device.json
+            find /tmp/split-fixture-apks -type f -name '*.apk' -printf '%f\\n'
             # Each runner command is isolated in its own shell; avoid variables shared across lines.
             test "$(find /tmp/split-fixture-apks -type f -name '*.apk' | wc -l)" -gt 1
             find /tmp/split-fixture-apks -type f -name '*.apk' -print0 | sort -z | xargs -0 adb install-multiple -r
