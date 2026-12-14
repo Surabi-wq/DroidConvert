@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     private var apps: List<InstalledPackage> = emptyList()
     private var current = "Home"
     private var pendingOutputName = ""
+    private var pendingUniversalSource: android.net.Uri? = null
     private var query = ""
     private var largestFirst = false
     private var packageFilter = "All"
@@ -57,10 +58,52 @@ class MainActivity : ComponentActivity() {
         installSplitArchive(uri)
     }
 
+    private val openUniversalApkSet = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        pendingUniversalSource = uri
+        saveUniversalApk.launch("DroidConvert_Universal.apk")
+    }
+
+    private val saveUniversalApk = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { destination ->
+        val source = pendingUniversalSource
+        pendingUniversalSource = null
+        if (destination == null || source == null) { busy(false, "Universal APK extraction cancelled"); return@registerForActivityResult }
+        runUniversalApkExtraction(source, destination)
+    }
+
     private val saveSplitPackage = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val item = selected
         if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
         exportSelectedPackage(uri, item, pendingOutputName, splitArchive = true)
+    }
+
+    private fun runUniversalApkExtraction(source: android.net.Uri, destination: android.net.Uri) {
+        val outputName = "DroidConvert_Universal.apk"
+        val control = newExportControl()
+        activeExportControl = control
+        showExportProgress("Extracting and validating universal.apk…")
+        worker.execute {
+            try {
+                val receipt = ApkSetUniversalExtractor.extract(this, source, destination, control)
+                val summary = "Universal APK extracted from APK Set · ${receipt.packageName} · version ${receipt.versionCode} · ${formatBytes(receipt.bytes)} · SHA-256 ${receipt.sha256}. The APK payload was not rebuilt or re-signed."
+                addHistory(outputName, destination.toString(), true, summary)
+                runOnUiThread {
+                    activeExportControl = null
+                    busy(false, "Universal APK export complete")
+                    message("Universal APK export complete", summary)
+                }
+            } catch (error: Exception) {
+                val cancelled = error is CancellationException
+                deletePartialDestination(destination)
+                addHistory(outputName, destination.toString(), false, error.message ?: "Universal APK extraction failed.", if (cancelled) "cancelled" else "failed")
+                runOnUiThread {
+                    activeExportControl = null
+                    busy(false, if (cancelled) "Universal APK extraction cancelled" else "Universal APK extraction failed")
+                    message("Universal APK extraction failed", error.message ?: "The selected APK Set could not provide a verified universal.apk.")
+                }
+            }
+        }
     }
 
     /** Exports a single APK or a complete, byte-preserving split package set. */
@@ -234,6 +277,7 @@ class MainActivity : ComponentActivity() {
         action("Installed applications","Search, inspect and export APK packages","Browse apps") { current="Apps"; render() }
         action("Compatibility analyzer","Review package requirements against this device","Open analyzer") { current="Analyze"; render() }
         action("Install APK set from file","Install a transferred .apks archive with all base and split components. Do not install base.apk by itself.","Choose .apks file") { importSplitPackage.launch(arrayOf("application/zip", "application/octet-stream")) }
+        action("Extract Universal APK from APK Set","Extract and validate an existing universal.apk. Device-targeted split archives without universal.apk are not merged.","Choose APK Set") { openUniversalApkSet.launch(arrayOf("application/zip", "application/octet-stream")) }
         section("Storage overview")
         // Measure the device's shared internal data volume, not DroidConvert's private
         // app-data directory. filesDir points into the same volume but obscures the
