@@ -91,14 +91,7 @@ static InspectionReport Inspect(string path)
         string hash;
         using (var stream = entry.Open())
         using (var sha = SHA256.Create()) hash = Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant();
-        bool hasManifest, hasDex;
-        using (var apkStream = entry.Open())
-        using (var apkZip = new ZipArchive(apkStream, ZipArchiveMode.Read, leaveOpen: false))
-        {
-            hasManifest = apkZip.GetEntry("AndroidManifest.xml") is not null;
-            hasDex = apkZip.Entries.Any(x => System.Text.RegularExpressions.Regex.IsMatch(
-                x.FullName, @"(^|/)classes(\d*)\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
-        }
+        var (hasManifest, hasDex) = InspectApkEntry(entry);
         apks.Add(new ApkComponent(name, entry.Length, hash, Classify(name), hasManifest, hasDex));
     }
     var format = toc ? "Google bundletool APKS (toc.pb)" :
@@ -119,6 +112,24 @@ static InspectionReport Inspect(string path)
         dcManifest ? "INSPECTED — DroidConvert manifest must also pass its integrity verifier" :
         "INSPECTED ONLY — package identity, split relationships and device compatibility are not proven";
     return new InspectionReport(Path.GetFileName(path), format, archive.Entries.Count, expanded, toc, dcManifest, universal, apks, warnings, standalone, readiness);
+}
+
+static (bool HasManifest, bool HasDex) InspectApkEntry(ZipArchiveEntry entry)
+{
+    // ZIP entry streams are not seekable; copy each APK to a temporary file before opening it as a ZIP.
+    var temporary = Path.Combine(Path.GetTempPath(), "DroidApksInspector-" + Guid.NewGuid().ToString("N") + ".apk");
+    try
+    {
+        using (var source = entry.Open())
+        using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            source.CopyTo(target);
+        using var apk = ZipFile.OpenRead(temporary);
+        var hasManifest = apk.GetEntry("AndroidManifest.xml") is not null;
+        var hasDex = apk.Entries.Any(x => System.Text.RegularExpressions.Regex.IsMatch(
+            x.FullName, @"(^|/)classes(\d*)\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        return (hasManifest, hasDex);
+    }
+    finally { if (File.Exists(temporary)) File.Delete(temporary); }
 }
 
 static string Classify(string path)
