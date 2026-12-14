@@ -98,11 +98,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Exports a single APK or a complete, byte-preserving split package set. */
-    private fun exportSelectedPackage(uri: android.net.Uri, item: InstalledPackage, outputName: String, splitArchive: Boolean) {
+    private fun exportSelectedPackage(uri: android.net.Uri, item: InstalledPackage, outputName: String) {
         runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
         val control = newExportControl()
         activeExportControl = control
-        showExportProgress(if (splitArchive) "Preparing complete APK set…" else "Preparing APK export…")
+        showExportProgress("Preparing single APK export…")
         worker.execute {
             try {
                 require(!item.isSplitPackage) {
