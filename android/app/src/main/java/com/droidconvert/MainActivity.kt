@@ -447,17 +447,17 @@ class MainActivity : ComponentActivity() {
             c.addView(text(fileName, 14f, true, ink))
             c.addView(text(when (outcome) { "cancelled" -> "Cancelled"; "completed" -> "Completed"; else -> "Failed" }, 12f, true, when (outcome) { "cancelled" -> muted; "completed" -> Color.rgb(35, 150, 105); else -> Color.rgb(205, 75, 75) }))
             c.addView(text(stamp, 11f, false, muted)); c.addView(text(item.optString("message"), 11f, false, muted))
-            if (fileName.endsWith(".apks", true)) c.addView(text("Do not extract this archive or install base.apk manually. Use Install complete APK set below.", 11f, true, Color.rgb(205, 145, 45)))
+            if (isApkSetFile(fileName)) c.addView(text("PENTING: jangan ekstrak arsip dan jangan pasang base.apk sendiri. Pasang seluruh komponen sekaligus melalui tombol di bawah.", 11f, true, Color.rgb(205, 145, 45)))
             if (success) {
-                if (fileName.endsWith(".apk", true) || fileName.endsWith(".apks", true)) {
+                if (fileName.endsWith(".apk", true) || isApkSetFile(fileName)) {
                     val baseOnly = item.optString("message").contains("base APK only", ignoreCase = true)
                     if (baseOnly) {
                         c.addView(text("Base APK only · not a complete install package", 11f, true, Color.rgb(205, 145, 45)))
                     } else {
-                        c.addView(button(if (fileName.endsWith(".apks", true)) "Install complete APK set" else "Install APK") { installExportedFile(item.optString("destination"), fileName) })
+                        c.addView(button(if (isApkSetFile(fileName)) "Install complete APK set" else "Install APK") { installExportedFile(item.optString("destination"), fileName) })
                     }
                 }
-                if (!fileName.endsWith(".apks", true)) c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
+                if (!isApkSetFile(fileName)) c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
             }
             rows.addView(c); rows.addView(space(9))
         }
@@ -484,7 +484,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun installExportedFile(destination: String, fileName: String) {
+    private fun isApkSetFile(fileName: String): Boolean =\n        fileName.endsWith(".apks", ignoreCase = true) || fileName.endsWith(".zip", ignoreCase = true)\n\n    private fun installExportedFile(destination: String, fileName: String) {
         val uri = runCatching { android.net.Uri.parse(destination) }.getOrNull()
         if (uri == null || destination.isBlank()) {
             message("File location unavailable", "The saved export destination could not be read.")
@@ -503,7 +503,7 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        val splitArchive = fileName.endsWith(".apks", true)
+        // SAF providers and file managers may append .zip to a valid .apks archive name.\n        // Detect both extensions so the ZIP is never submitted as if it were a single base APK.\n        val splitArchive = isApkSetFile(fileName)
         busy(true, "Preparing package installation…")
         worker.execute {
             try {
