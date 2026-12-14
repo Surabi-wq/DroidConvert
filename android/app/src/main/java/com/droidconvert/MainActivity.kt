@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
                 )
                 val analysis = InstalledSplitAnalyzer.analyze(stagedItem, this)
                 val buildPlan = SmartBuildEngine.planInstalled(stagedItem, analysis)
-                require(buildPlan.route == SmartBuildRoute.COMPLETE_SPLIT_PACKAGE) {
+                require(buildPlan.route == SmartBuildRoute.RECONSTRUCT_STANDALONE_APK) {
                     "${buildPlan.title}\n${buildPlan.explanation}\n\n${analysis.toUserReport()}"
                 }
                 require(analysis.components.size == staged.size) {
