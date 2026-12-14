@@ -107,18 +107,18 @@ class RootFileBrowserActivity : ComponentActivity() {
             val selected = entries.getOrNull(position) ?: return@OnItemClickListener
             status.text = "Checking $selected…"
             worker.execute {
-                val directory = runCatching { rootAccess.isDirectory(selected) }
+                val isDirectory = try {
+                    rootAccess.isDirectory(selected)
+                } catch (error: Exception) {
+                    runOnUiThread { status.text = "Cannot inspect selected path: ${error.message}" }
+                    return@execute
+                }
                 runOnUiThread {
-                    directory.fold(
-                        { isDirectory ->
-                            if (isDirectory) browse(selected)
-                            else {
-                                pendingSource = selected
-                                createDocument.launch(File(selected).name.ifBlank { "export.bin" })
-                            }
-                        },
-                        { error -> status.text = "Cannot inspect selected path: ${error.message}" }
-                    )
+                    if (isDirectory) browse(selected)
+                    else {
+                        pendingSource = selected
+                        createDocument.launch(File(selected).name.ifBlank { "export.bin" })
+                    }
                 }
             }
         }
