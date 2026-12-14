@@ -249,7 +249,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun appPage() {
         heading("Installed applications","${apps.size} packages detected on this device.")
-        info("Ekspor satu APK","Pilih aplikasi yang terpasang. DroidConvert menganalisis base APK, seluruh split, resource, DEX, manifest, dan pustaka native lalu mencoba merekonstruksi satu APK yang dapat dipasang. Hanya berkas .apk yang akan diberikan; jika rekonstruksi tidak lolos validasi, tidak ada berkas ekspor palsu.")
+        info("Ekspor satu APK","Pilih aplikasi yang terpasang. DroidConvert menganalisis base APK, seluruh split, resource, DEX, manifest, dan pustaka native lalu mencoba merekonstruksi satu APK yang dapat dipasang.","Hanya berkas .apk yang akan diberikan. Jika rekonstruksi tidak lolos validasi, tidak ada berkas ekspor palsu.")
         val search=EditText(this).apply {
             hint="Search app name or package ID"; setSingleLine(true); textSize=14f; setTextColor(ink); setHintTextColor(muted)
             setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface,13,stroke); setText(query)
@@ -409,17 +409,9 @@ class MainActivity : ComponentActivity() {
             c.addView(text(fileName, 14f, true, ink))
             c.addView(text(when (outcome) { "cancelled" -> "Cancelled"; "completed" -> "Completed"; else -> "Failed" }, 12f, true, when (outcome) { "cancelled" -> muted; "completed" -> Color.rgb(35, 150, 105); else -> Color.rgb(205, 75, 75) }))
             c.addView(text(stamp, 11f, false, muted)); c.addView(text(item.optString("message"), 11f, false, muted))
-            if (isApkSetFile(fileName)) c.addView(text("PENTING: jangan ekstrak arsip dan jangan pasang base.apk sendiri. Pasang seluruh komponen sekaligus melalui tombol di bawah.", 11f, true, Color.rgb(205, 145, 45)))
-            if (success) {
-                if (fileName.endsWith(".apk", true) || isApkSetFile(fileName)) {
-                    val baseOnly = item.optString("message").contains("base APK only", ignoreCase = true)
-                    if (baseOnly) {
-                        c.addView(text("Base APK only · not a complete install package", 11f, true, Color.rgb(205, 145, 45)))
-                    } else {
-                        c.addView(button(if (isApkSetFile(fileName)) "Install complete APK set" else "Install APK") { installExportedFile(item.optString("destination"), fileName) })
-                    }
-                }
-                if (!isApkSetFile(fileName)) c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
+            if (success && fileName.endsWith(".apk", ignoreCase = true)) {
+                c.addView(button("Install APK") { installExportedFile(item.optString("destination"), fileName) })
+                c.addView(button("Open APK") { openExportedFile(item.optString("destination"), fileName) })
             }
             rows.addView(c); rows.addView(space(9))
         }
