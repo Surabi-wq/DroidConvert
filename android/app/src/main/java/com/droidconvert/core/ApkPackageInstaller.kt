@@ -58,7 +58,9 @@ object ApkPackageInstaller {
         val actual = linkedMapOf<String, Pair<Long, String>>()
         var manifest: JSONObject? = null
         var baseSeen = false
-        val sessionNames = linkedSetOf("base.apk")
+        // Do not pre-seed this set with base.apk: the base entry itself must be
+        // accepted exactly once when encountered in the archive.
+        val sessionNames = linkedSetOf<String>()
         context.contentResolver.openInputStream(source)?.use { raw ->
             ZipInputStream(raw.buffered()).use { zip ->
                 while (true) {
