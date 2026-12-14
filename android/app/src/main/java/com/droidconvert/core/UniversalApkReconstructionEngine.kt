@@ -34,15 +34,17 @@ object UniversalApkReconstructionEngine {
                 add("Components have different signing certificate digests.")
             }
         }
+        val canAttemptMerge = extraFindings.isEmpty() &&
+            analysis.missingComponents.isEmpty() &&
+            analysis.components.size == item.allApkPaths.size
         return analysis.copy(
             missingComponents = (analysis.missingComponents + extraFindings).distinct(),
-            canProduceUniversalApk = false,
-            limitation = analysis.limitation +
-                "\n\nReconstruction decision: BLOCKED. The installed APK set is not a source App Bundle. " +
-                "AAPT2/Apktool/DEX inspection can inspect individual components, but cannot infer the original " +
-                "bundle resource merge graph, feature fusing rules, or module dependency metadata. " +
-                "No component is discarded and no APK is emitted for this split installation. " +
-                "Supply the original AAB or an APK Set that already contains a validated universal.apk."
+            canProduceUniversalApk = canAttemptMerge,
+            limitation = if (canAttemptMerge) {
+                "All installed APK components are present and pass package, version, manifest and signer consistency checks. DroidConvert can attempt an ARSCLib binary reconstruction. The final APK is accepted only after merge, manifest sanitation, signing, structural validation and apksig verification. Features never installed or delivered are not part of the available source set."
+            } else {
+                analysis.limitation + "\n\nReconstruction preflight: BLOCKED because the installed component inventory is incomplete or inconsistent. No component will be silently omitted."
+            }
         )
     }
 
