@@ -164,7 +164,7 @@ class RootAccessManager {
                 }
                 output.fd.sync()
             }
-            if (!process.waitFor(120, TimeUnit.SECONDS)) {
+            if (!process.waitFor(30, TimeUnit.MINUTES)) {
                 process.destroyForcibly()
                 throw IllegalStateException("Root file copy timed out.")
             }
