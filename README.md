@@ -29,9 +29,13 @@ The Windows companion can build a genuine universal APK from the original publis
 
 Installed split APK files cannot reliably be reversed into the original AAB or merged into a publisher-equivalent universal APK. Without the publisher keystore, a generated universal APK cannot update the Play-signed installation.
 
-## Platform constraints
+## Deep filesystem access and Root Edition
 
-Android package visibility applies. SAF is used for user-selected destinations and documents. Private application sandbox data is not accessed. APK signatures are not bypassed. APKS is a ZIP container holding APK components, not a universal standalone APK. DroidConvert exports single-component installs as APK and split installs as APKS; split archives created by DroidConvert are installed from Export History through Android PackageInstaller. Android still enforces signatures, downgrade rules, device compatibility and user confirmation.
+The Android app includes a Root File Browser and a root-backed APK staging path. The System Access Center can check whether `su -c id -u` actually returns UID 0, scan and browse user-authorized paths such as `/storage/emulated/0/Android/data`, `/storage/emulated/0/Android/obb`, `/data/app`, `/data/user/0`, `/system` and `/vendor`, and export a selected readable file through Android's document picker. Access is requested through the installed superuser manager; DroidConvert does not root the device, unlock its bootloader, install a root daemon, or bypass SELinux/encryption.
+
+The root browser is optional. Without root, DroidConvert continues to use PackageManager, SAF, MANAGE_EXTERNAL_STORAGE where granted, and Shizuku/ADB where authorized. Android 11+ storage restrictions remain in force for standard app access, especially Android/data and Android/obb. A root-capable device may expose more paths, but unreadable, encrypted, locked, transient, or SELinux-protected content can still be unavailable. Private app data under /data/user/0 is sensitive and is shown only through an explicit confirmation flow.
+
+Android package visibility applies. APK signatures are not bypassed. APKS is a ZIP container holding APK components, not a universal standalone APK. DroidConvert exports single-component installs as APK and split installs as APKS; split archives created by DroidConvert are installed from Export History through Android PackageInstaller. Android still enforces signatures, downgrade rules, device compatibility and user confirmation.
 
 ## Build
 
