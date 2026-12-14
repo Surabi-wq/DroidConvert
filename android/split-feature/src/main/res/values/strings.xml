@@ -1,0 +1,4 @@
+<resources>
+    <string name="feature_name">Split feature fixture</string>
+    <string name="feature_text">Install-time feature module merged</string>
+</resources>
