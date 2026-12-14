@@ -4,6 +4,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.os.IBinder
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
 import rikka.shizuku.Shizuku
 
 class ShizukuFileAccessClient(private val context: Context) {
@@ -48,6 +51,37 @@ class ShizukuFileAccessClient(private val context: Context) {
         val service = remote ?: throw IllegalStateException("Shizuku file service is not connected.")
         require(service.canRead(path)) { "Shizuku identity cannot read this path: $path" }
         return service.listDirectory(path).toList()
+    }
+
+    fun copyFileTo(sourcePath: String, destination: File, cancelled: () -> Boolean = { false }): FileOperationReceipt {
+        val service = remote ?: throw IllegalStateException("Shizuku file service is not connected.")
+        require(service.canRead(sourcePath)) { "Shizuku identity cannot read this file: $sourcePath" }
+        val expectedBytes = service.fileSize(sourcePath)
+        require(expectedBytes >= 0L) { "Shizuku could not determine a readable regular file size." }
+        require(destination.parentFile?.let { it.exists() || it.mkdirs() } == true) { "Private export directory is unavailable." }
+        require(!destination.exists()) { "Temporary destination already exists." }
+        val digest = MessageDigest.getInstance("SHA-256")
+        var copied = 0L
+        try {
+            FileOutputStream(destination).use { output ->
+                while (copied < expectedBytes) {
+                    if (cancelled()) throw java.util.concurrent.CancellationException("Shizuku file copy cancelled.")
+                    val requested = minOf(1_048_576L, expectedBytes - copied).toInt()
+                    val chunk = service.readFileChunk(sourcePath, copied, requested)
+                    require(chunk.isNotEmpty()) { "Shizuku read ended before the expected file size." }
+                    output.write(chunk)
+                    digest.update(chunk)
+                    copied += chunk.size
+                }
+                output.fd.sync()
+            }
+            require(destination.length() == expectedBytes) { "Copied file size does not match source metadata." }
+            val hash = digest.digest().joinToString("") { "%02x".format(it) }
+            return FileOperationReceipt(sourcePath, destination.absolutePath, copied, hash)
+        } catch (error: Exception) {
+            destination.delete()
+            throw error
+        }
     }
 
     fun isConnected(): Boolean = remote != null
