@@ -37,3 +37,10 @@ Android package visibility applies. SAF is used for user-selected destinations a
 
 Android: JDK 17, Android SDK 35, Gradle 8.9+.
 Inspector: .NET 8 SDK; run the usage command above or publish a self-contained executable using dotnet publish.
+
+
+## APK-only export behavior (0.6.2)
+
+The Android app exports one standalone `.apk` file only. For a single-APK installation, it copies the original APK byte-for-byte. For an installed split application, it stages every PackageManager-reported base and split APK, validates package/version/signer identity, analyzes DEX dependencies, performs a binary module merge with ARSCLib (the same underlying resource/module library used by REAndroid APKEditor), removes only known split-delivery metadata, signs the reconstructed APK, and verifies the resulting package before saving it.
+
+If the installed component set is incomplete, protected, conflicting, or fails validation, DroidConvert deletes the partial output and reports a human-readable reason. It does not export ZIP/APKS archives, loose split files, or renamed placeholder files. A reconstructed APK has a new signing identity; apps that enforce their original Play signing certificate may refuse to run or update over the Play Store version.
