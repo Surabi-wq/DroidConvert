@@ -108,29 +108,17 @@ object ApkPortabilityAnalyzer {
         if (sharedLibraries.isNotEmpty()) {
             warnings += "The installed app reports shared-library dependencies. Those libraries may not exist on another manufacturer's device."
         }
+        @Suppress("DEPRECATION")
         val installedAppInfo = runCatching {
-            if (Build.VERSION.SDK_INT >= 33) {
-                context.packageManager.getApplicationInfo(
-                    installed.packageName, PackageManager.ApplicationInfoFlags.of(0)
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getApplicationInfo(installed.packageName, 0)
-            }
+            context.packageManager.getApplicationInfo(installed.packageName, 0)
         }.getOrNull()
         if (((installedAppInfo?.flags ?: 0) and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) {
             warnings += "This package is a system app on the source device; another device may not provide its privileged platform integration."
         }
         val signaturePermissions = parsed.requestedPermissions.orEmpty().filter { permission ->
             runCatching {
-                val info = if (Build.VERSION.SDK_INT >= 33) {
-                    context.packageManager.getPermissionInfo(
-                        permission, PackageManager.PermissionInfoFlags.of(0)
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    context.packageManager.getPermissionInfo(permission, 0)
-                }
+                @Suppress("DEPRECATION")
+                val info = context.packageManager.getPermissionInfo(permission, 0)
                 (info.protectionLevel and android.content.pm.PermissionInfo.PROTECTION_MASK_BASE) ==
                     android.content.pm.PermissionInfo.PROTECTION_SIGNATURE
             }.getOrDefault(false)
