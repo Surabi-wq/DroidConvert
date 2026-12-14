@@ -56,6 +56,7 @@ class RootAccessManager {
         val command = "find ${shellQuote(path)} -mindepth 1 -maxdepth 1 \\( -type d -o -type f \\) -print0"
         val process = startRoot(command)
         val result = readNulPaths(process.inputStream, maxEntries)
+        if (result.size >= maxEntries) process.destroy()
         val exit = process.waitFor(30, TimeUnit.SECONDS)
         if (!exit) {
             process.destroyForcibly()
@@ -169,8 +170,17 @@ class RootAccessManager {
         }
     }
 
-    private fun startRoot(command: String) =
-        ProcessBuilder("su", "-c", command).redirectErrorStream(false).start()
+    private fun startRoot(command: String): Process {
+        val process = ProcessBuilder("su", "-c", command).redirectErrorStream(false).start()
+        // Drain stderr concurrently so large error output cannot block the root process.
+        Thread({
+            runCatching { process.errorStream.use { it.copyTo(ByteArrayOutputStream()) } }
+        }, "droidconvert-root-stderr").apply {
+            isDaemon = true
+            start()
+        }
+        return process
+    }
 
     private fun readNulPaths(input: InputStream, maxEntries: Int): List<String> {
         val result = mutableListOf<String>()
