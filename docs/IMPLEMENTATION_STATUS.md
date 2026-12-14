@@ -12,8 +12,8 @@ Last updated: 2026-12-13
 | Dashboard | Implemented: detected package count, aggregate APK source size, device-volume free-space context, quick actions and truthful empty activity state |
 | Installed applications | Implemented: app icon, label, package ID, version, size, package type, search, single/split filter, name/size sorting, refresh, details dialog, analyze/export actions, checkbox multi-selection, select-visible and clear-selection controls |
 | Compatibility Analyzer | Implemented: package selection and detailed findings/evidence dialog using the existing analyzer; static-only limitation is disclosed |
-| Export feedback | Implemented: byte-based progress and phase/status reporting for single APK, split APK and batch ZIP export; cooperative cancellation checks during streaming; cancellation is recorded separately in history; incomplete SAF destination deletion is best-effort; read-back verification remains part of successful export |
-| Application details | Implemented: version, version code, base APK path, split component names/sizes, aggregate source size and detected native ABIs |
+| Export feedback | Implemented: byte-based progress and phase/status reporting for single APK, complete split APK set and batch ZIP export; cooperative cancellation checks during streaming; cancellation is recorded separately in history; incomplete SAF destination deletion is best-effort; SHA-256 read-back verification for APK and split archive exports |
+| Application details | Implemented: version, version code, base APK path, Android split manifest names and source paths/sizes, aggregate source size and detected native ABIs |
 | Inventory controls | Implemented: manual refresh, search, package-type filter and sort order; filter state remains in memory while the Activity is alive |
 | Settings and capability disclosure | Implemented: theme behavior, export verification and explicit disclosure of unavailable features |
 | Persistent export history | Implemented: locally stores up to 100 export attempts with filename, destination URI, timestamp, outcome and verification/error summary; supports filename search, outcome filters, best-effort open-file action for successful exports, and clearing records without deleting exported files |
@@ -66,3 +66,12 @@ Last updated: 2026-12-13
 A CI run marked successful proves only that the configured build and automated tests completed for that commit. It does not prove runtime behavior on physical devices, accessibility compliance or responsive behavior across all screen sizes. UI instrumentation, physical-device and integration evidence are still required before calling the UI production-ready.
 
 The Windows desktop extractor is now part of the product source and CI build. No APK release artifact is being generated as part of this work. The current phase adds application details, inventory controls, searchable/filterable local export history with a best-effort open-file action, and accessibility improvements; progress reporting and cooperative cancellation are now implemented for all three export paths; full conversion workflow and Conversion Studio remain separate engineering tasks.
+
+
+## Compatible installed-app export (0.2.0)
+
+- Single-APK installations are exported as `.apk` with original bytes/signature preserved and SHA-256 read-back verification.
+- Split installations are exported as `.apks` containing `base.apk` plus every installed split component. The archive retains each Android split name as `split_<splitName>.apk`; it is not falsely presented as a standalone APK.
+- Export history provides an **Install complete APK set** action. DroidConvert validates the archive and stages all components in one Android `PackageInstaller` session. Android retains final control over signature, downgrade, device compatibility and user confirmation.
+- Universal single-APK reconstruction from installed split files is not claimed; the original publisher `.aab` is required for a bundletool universal APK build.
+- Runtime device testing remains required for OEM-specific document providers and installation policies.
