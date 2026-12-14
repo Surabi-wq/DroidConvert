@@ -82,7 +82,7 @@ object UniversalApkReconstructionEngine {
             val copiedItem = item.copy(baseApkPath = mapped.first(), splitApkPaths = mapped.drop(1))
             val inspected = InstalledSplitAnalyzer.analyze(copiedItem, context)
             return inspected.copy(
-                limitation = inspected.limitation + "\\n\\nUnreadable source components were copied in 512 KiB streaming chunks through the user-authorized Shizuku service into private cache for inspection. Temporary copies are deleted after analysis."
+                limitation = inspected.limitation + "\n\nUnreadable source components were copied in 512 KiB streaming chunks through the user-authorized Shizuku service into private cache for inspection. Temporary copies are deleted after analysis."
             )
         } finally {
             tempDir.deleteRecursively()
