@@ -70,6 +70,16 @@ class RootAccessManager {
         return result
     }
 
+    fun isDirectory(path: String): Boolean {
+        requireSafePath(path)
+        val process = startRoot("if [ -d ${shellQuote(path)} ]; then printf 1; else printf 0; fi")
+        if (!process.waitFor(10, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            throw IllegalStateException("Root path inspection timed out.")
+        }
+        return process.inputStream.bufferedReader().use { it.readText().trim() } == "1"
+    }
+
     fun scan(
         rootPath: String,
         maxEntries: Int = 250_000,
