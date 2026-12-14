@@ -9,6 +9,7 @@ class MediaStoreFileCatalog(private val context: Context) {
     fun queryImages() = query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "Images")
     fun queryVideos() = query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Videos")
     fun queryAudio() = query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "Audio")
+    fun queryFiles() = query(MediaStore.Files.getContentUri("external"), "Files")
 
     private fun query(collection: android.net.Uri, label: String): List<MediaStoreItem> {
         val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
