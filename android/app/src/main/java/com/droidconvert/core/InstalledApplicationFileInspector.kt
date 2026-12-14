@@ -32,7 +32,7 @@ class InstalledApplicationFileInspector(private val context: Context) {
             app?.publicSourceDir,
             app?.splitSourceDirs.orEmpty().toList(),
             app?.splitPublicSourceDirs.orEmpty().toList(),
-            info.splitNames?.toList().orEmpty()
+            app?.splitNames?.toList().orEmpty().ifEmpty { info.splitNames?.toList().orEmpty() }
         )
         val base = resolved.basePath?.let(::File)
         val splits = resolved.splitPaths.map(::File)

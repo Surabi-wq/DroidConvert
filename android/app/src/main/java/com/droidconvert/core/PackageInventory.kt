@@ -34,7 +34,9 @@ class PackageInventory(context: Context) {
                     packageManager.getPackageInfo(info.packageName, PackageManager.GET_SHARED_LIBRARY_FILES)
                 }
                 val app = pkg.applicationInfo ?: info
-                val splitNames = pkg.splitNames?.toList().orEmpty()
+                val applicationSplitNames = app.splitNames?.toList().orEmpty()
+                val packageSplitNames = pkg.splitNames?.toList().orEmpty()
+                val splitNames = applicationSplitNames.ifEmpty { packageSplitNames }
                 val resolvedPaths = ApkSourcePathResolver.resolve(
                     app.sourceDir,
                     app.publicSourceDir,
@@ -44,7 +46,14 @@ class PackageInventory(context: Context) {
                 )
                 val base = resolvedPaths.basePath ?: return@mapNotNull null
                 val splits = resolvedPaths.splitPaths
-                val warnings = resolvedPaths.warnings
+                val warnings = buildList {
+                    addAll(resolvedPaths.warnings)
+                    if (applicationSplitNames.isNotEmpty() && packageSplitNames.isNotEmpty() &&
+                        applicationSplitNames != packageSplitNames
+                    ) {
+                        add("ApplicationInfo.splitNames and PackageInfo.splitNames disagree; ApplicationInfo order was used.")
+                    }
+                }
                 val sourcePaths = listOf(base) + splits
                 val versionCode = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
 
