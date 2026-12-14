@@ -2,7 +2,7 @@ package com.droidconvert.core
 
 enum class SmartBuildRoute {
     DIRECT_APK_EXPORT,
-    COMPLETE_SPLIT_PACKAGE,
+    RECONSTRUCT_STANDALONE_APK,
     SOURCE_AAB_REQUIRED,
     INCOMPLETE_COMPONENT_SET
 }
@@ -43,9 +43,9 @@ object SmartBuildEngine {
         }
 
         return SmartBuildPlan(
-            SmartBuildRoute.COMPLETE_SPLIT_PACKAGE,
-            "Complete split package",
-            "All PackageManager-reported components are readable and validated. Export the base and every split into one DroidConvert .apks package for installation through a single PackageInstaller session. A universal APK still requires the original AAB or a prebuilt universal.apk.",
+            SmartBuildRoute.RECONSTRUCT_STANDALONE_APK,
+            "Reconstruct one standalone APK",
+            "All PackageManager-reported components are readable and validated. Run the ARSCLib binary merger, sanitize split-only manifest declarations, sign the merged output, and validate package identity, DEX, native libraries and APK signature before exporting one .apk.",
             analysis.components.size
         )
     }
