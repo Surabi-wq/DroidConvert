@@ -10,11 +10,11 @@ import java.util.zip.ZipInputStream
 class ApksArchiveBuilderTest {
     @Test fun writesBaseSplitAndManifestWithoutChangingApkBytes() {
         val base = ApkTestFixture.create("base")
-        val split = ApkTestFixture.create("config", manifest = false)
+        val split = ApkTestFixture.create("config", manifest = true)
         try {
             val output = ByteArrayOutputStream()
             val receipt = ApksArchiveBuilder.write(
-                listOf(ApkArchiveInput("base", base), ApkArchiveInput("config.arm64_v8a", split)),
+                listOf(ApkArchiveInput("base", base), ApkArchiveInput("split_config.arm64_v8a", split)),
                 output
             )
             assertEquals(2, receipt.components)
@@ -27,7 +27,7 @@ class ApksArchiveBuilderTest {
                 }
             }
             assertTrue(entries["base.apk"]!!.contentEquals(base.readBytes()))
-            assertTrue(entries["splits/config.arm64_v8a.apk"]!!.contentEquals(split.readBytes()))
+            assertTrue(entries["splits/split_config.arm64_v8a.apk"]!!.contentEquals(split.readBytes()))
             assertTrue(entries["droidconvert-manifest.json"]!!.toString(Charsets.UTF_8).contains("droidconvert-apks-v1"))
         } finally {
             base.delete()
