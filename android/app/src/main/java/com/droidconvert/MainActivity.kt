@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
                     busy(false, if (cancelled) "Export cancelled" else "Standalone APK reconstruction failed")
                     message(
                         if (cancelled) "Export cancelled" else "APK tunggal tidak dapat dibuat",
-                        failureMessage + "\\n\\nTidak ada arsip, berkas split, atau APK kosong yang diberikan. Aplikasi asli tetap tidak berubah."
+                        failureMessage + "\n\nTidak ada arsip, berkas split, atau APK kosong yang diberikan. Aplikasi asli tetap tidak berubah."
                     )
                 }
             } finally {
