@@ -77,10 +77,19 @@ class MainActivity : ComponentActivity() {
                             temporaryCopy = destination
                         }
                     }
+                    tempDir = File(cacheDir, "rebuild-single-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
+                    require(tempDir!!.mkdirs()) { "Cannot create standalone reconstruction workspace." }
                     try {
-                        val portability = ApkPortabilityAnalyzer.analyze(source, this, item)
-                        val result = ApkExporter.export(source, uri, contentResolver, control)
-                        "Original standalone APK exported without changing publisher-signed bytes · ${formatBytes(result.bytes)} · SHA-256 verified · signer SHA-256 ${portability.signerSha256}.\n\nCross-device compatibility audit:\n${portability.toUserReport()}"
+                        val stagedItem = item.copy(
+                            baseApkPath = source.absolutePath,
+                            splitApkPaths = emptyList()
+                        )
+                        val rebuilt = AntiSplitReconstructionEngine.build(
+                            stagedItem, listOf(source), this, File(tempDir, "build"), control
+                        )
+                        val portability = ApkPortabilityAnalyzer.analyze(rebuilt.output, this, stagedItem)
+                        val result = ApkExporter.export(rebuilt.output, uri, contentResolver, control)
+                        "Experimental standalone APK reconstruction with ARSCLib · original single APK source · rebuilt manifest/resources/DEX/native payload · ${rebuilt.dexCount} DEX files · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(result.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}.\n\nCross-device compatibility audit:\n${portability.toUserReport()}\n\nThe rebuilt APK is re-signed with DroidConvert's export certificate. Signature-bound services, privileged system permissions and OEM integrations may behave differently."
                     } finally {
                         temporaryCopy?.delete()
                     }
