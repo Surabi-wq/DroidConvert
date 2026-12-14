@@ -146,9 +146,13 @@ object AntiSplitReconstructionEngine {
         root.removeAttributesWithName("split")
         root.removeAttributesWithName("splitTypes")
         root.removeAttributesWithName("requiredSplitTypes")
+        root.removeAttributesWithId(0x0101064e) // android:requiredSplitTypes
+        root.removeAttributesWithId(0x0101064f) // android:splitTypes
+        root.removeAttributesWithId(0x01010591) // android:isSplitRequired
         val application = manifest.applicationElement
         if (application != null) {
             application.removeAttributesWithName("isSplitRequired")
+            application.removeAttributesWithId(0x01010591)
             val iterator = application.getElements("meta-data")
             val remove = mutableListOf<com.reandroid.arsc.chunk.xml.ResXmlElement>()
             while (iterator.hasNext()) {
