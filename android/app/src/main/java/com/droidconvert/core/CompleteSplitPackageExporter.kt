@@ -1,6 +1,9 @@
 package com.droidconvert.core
 
 import android.content.ContentResolver
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,6 +38,7 @@ object CompleteSplitPackageExporter {
         sourceFiles: List<File>,
         destination: Uri,
         resolver: ContentResolver,
+        context: Context,
         control: ExportControl = ExportControl()
     ): SplitPackageExportReceipt {
         require(item.isSplitPackage) { "This package has no split components; export its original APK instead." }
@@ -58,6 +62,7 @@ object CompleteSplitPackageExporter {
         require(inventory.isComplete) {
             "Complete split export requires every reported component to be readable and structurally valid.\n${inventory.toUserReport()}"
         }
+        validatePackageIdentityAndSigners(context, item, sourceFiles)
         sourceFiles.forEachIndexed { index, file ->
             ApkSourceValidator.validate(file, requireManifest = true)
             require(file.isFile && file.canRead()) { "APK component is unreadable: ${file.name}" }
@@ -177,6 +182,45 @@ object CompleteSplitPackageExporter {
             archiveBytes, actualHash, sourceFiles.size, componentBytes,
             item.packageName, item.versionCode
         )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun validatePackageIdentityAndSigners(
+        context: Context,
+        item: InstalledPackage,
+        files: List<File>
+    ) {
+        var expectedSigner: String? = null
+        files.forEachIndexed { index, file ->
+            val flags = if (Build.VERSION.SDK_INT >= 28) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else PackageManager.GET_SIGNATURES
+            val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
+                ?: error("Android cannot parse installed component ${file.name}.")
+            require(info.packageName == item.packageName) {
+                "Package identity mismatch in ${file.name}: ${info.packageName}."
+            }
+            val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+            require(version == item.versionCode) {
+                "Version mismatch in ${file.name}: expected ${item.versionCode}, found $version."
+            }
+            val actualSplitName = info.applicationInfo?.splitName.orEmpty()
+            val expectedSplitName = if (index == 0) "" else item.splitApkNames[index - 1]
+            require(actualSplitName == expectedSplitName) {
+                "Split identity mismatch in ${file.name}: expected '$expectedSplitName', found '$actualSplitName'."
+            }
+            val signatures = if (Build.VERSION.SDK_INT >= 28) {
+                info.signingInfo?.apkContentsSigners
+            } else info.signatures
+            require(!signatures.isNullOrEmpty()) { "No signing certificate found in ${file.name}." }
+            val signer = signatures.map { signature ->
+                MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()).toHex()
+            }.sorted().joinToString(",")
+            if (expectedSigner == null) expectedSigner = signer
+            else require(expectedSigner == signer) {
+                "Installed APK components have different signing certificates."
+            }
+        }
     }
 
     private fun splitSessionFileName(splitName: String): String {

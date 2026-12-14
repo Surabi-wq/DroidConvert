@@ -243,7 +243,7 @@ class MainActivity : ComponentActivity() {
                     inventory.toUserReport() + "\n\nExport stopped: the complete set of readable and structurally valid source components is required."
                 }
                 val receipt = CompleteSplitPackageExporter.export(
-                    stagedItem, staged, uri, contentResolver, control
+                    stagedItem, staged, uri, contentResolver, this, control
                 )
                 val summary = "Complete split package exported · ${receipt.componentCount} APK components · ${formatBytes(receipt.componentBytes)} component data · ${formatBytes(receipt.bytes)} archive · package ${receipt.packageName} · version ${receipt.versionCode} · SHA-256 read-back verified. This is an installable split package, not a universal APK."
                 addHistory(outputName, uri.toString(), true, summary)
