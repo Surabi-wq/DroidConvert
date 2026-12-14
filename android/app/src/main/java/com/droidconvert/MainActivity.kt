@@ -120,15 +120,14 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 val cancelled = e is CancellationException
                 deletePartialDestination(uri)
-                addHistory(outputName, uri.toString(), false, e.message ?: "APK reconstruction failed.", if (cancelled) "cancelled" else "failed")
+                val failureMessage = if (cancelled) "Ekspor dibatalkan. Berkas sementara sudah dibersihkan." else friendlyExportFailure(e)
+                addHistory(outputName, uri.toString(), false, failureMessage, if (cancelled) "cancelled" else "failed")
                 runOnUiThread {
                     activeExportControl = null
                     busy(false, if (cancelled) "Export cancelled" else "Standalone APK reconstruction failed")
                     message(
-                        if (cancelled) "Export cancelled" else "No valid standalone APK was created",
-                        if (cancelled) "Export was cancelled and the partial file was removed."
-                        else (e.message ?: "The installed application could not be reconstructed into one valid APK.") +
-                            "\n\nNo archive, split files, or placeholder APK was created. The original installed application remains unchanged."
+                        if (cancelled) "Export cancelled" else "APK tunggal tidak dapat dibuat",
+                        failureMessage + "\\n\\nTidak ada arsip, berkas split, atau APK kosong yang diberikan. Aplikasi asli tetap tidak berubah."
                     )
                 }
             } finally {
@@ -306,6 +305,30 @@ class MainActivity : ComponentActivity() {
             c.addView(actions); rows.addView(c); rows.addView(space(9))
         }
     }
+    private fun friendlyExportFailure(error: Throwable): String {
+        val detail = error.message.orEmpty().lowercase()
+        return when {
+            "shizuku" in detail || "not readable" in detail || "cannot read installed component" in detail ->
+                "Android membatasi akses ke berkas aplikasi yang terpasang. Aktifkan akses Shizuku yang diminta, lalu coba lagi."
+            "protected" in detail ->
+                "Aplikasi sumber memiliki perlindungan terhadap perubahan. DroidConvert tidak akan melewati perlindungan tersebut."
+            "unresolved in-package" in detail || "missing component" in detail || "inventory is incomplete" in detail ->
+                "Tidak semua komponen atau kode aplikasi tersedia. Perbarui daftar aplikasi dan pastikan seluruh komponen yang terpasang dapat dibaca."
+            "different signing" in detail || "signing certificate" in detail || "signer" in detail ->
+                "Sertifikat penandatanganan antarbagian aplikasi tidak konsisten. Demi keamanan, proses rekonstruksi dihentikan."
+            "conflicting duplicate" in detail || "duplicate class" in detail ->
+                "Ditemukan bagian kode atau berkas yang saling bertentangan. Menggabungkannya dapat merusak aplikasi, jadi ekspor dihentikan."
+            "native librar" in detail || "abi" in detail ->
+                "Pustaka native aplikasi tidak dapat digabungkan secara lengkap. APK hasilnya tidak aman untuk diberikan."
+            "resource" in detail || "manifest" in detail ->
+                "Struktur resource atau manifest aplikasi tidak dapat direkonstruksi dengan benar."
+            "signature verification" in detail || "package manager rejected" in detail ->
+                "Android menolak hasil pemeriksaan APK. Berkas hasil rekonstruksi tidak akan disimpan."
+            else ->
+                "DroidConvert tidak dapat membuktikan bahwa seluruh komponen aplikasi berhasil menjadi satu APK yang valid. Coba perbarui daftar aplikasi dan ulangi ekspor."
+        }
+    }
+
     private fun packageExportFileName(item: InstalledPackage): String {
         val label = item.label.trim()
             .replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
