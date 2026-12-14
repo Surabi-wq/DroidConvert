@@ -73,8 +73,22 @@ class SystemWideFileAccessManager(private val context: Context) {
     fun openWrite(uri: Uri, mode: String = "wt"): OutputStream = resolver.openOutputStream(uri, mode)
         ?: throw IllegalStateException("Provider did not grant write access to the selected document.")
 
-    fun hasPersistedRead(uri: Uri): Boolean = resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
-    fun hasPersistedWrite(uri: Uri): Boolean = resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+    fun hasPersistedRead(uri: Uri): Boolean = hasTreeGrantFor(uri, write = false)
+    fun hasPersistedWrite(uri: Uri): Boolean = hasTreeGrantFor(uri, write = true)
+
+    private fun hasTreeGrantFor(uri: Uri, write: Boolean): Boolean =
+        resolver.persistedUriPermissions.any { grant ->
+            val permitted = if (write) grant.isWritePermission else grant.isReadPermission
+            permitted && (grant.uri == uri || runCatching {
+                if (!DocumentsContract.isTreeUri(grant.uri)) false
+                else {
+                    val root = DocumentsContract.buildDocumentUriUsingTree(
+                        grant.uri, DocumentsContract.getTreeDocumentId(grant.uri)
+                    )
+                    DocumentsContract.isChildDocument(resolver, root, uri)
+                }
+            }.getOrDefault(false))
+        }
 
  
     fun scanTree(
