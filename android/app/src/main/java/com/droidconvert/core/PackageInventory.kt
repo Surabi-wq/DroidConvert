@@ -44,6 +44,7 @@ class PackageInventory(context: Context) {
                     versionCode = code,
                     baseApkPath = base,
                     splitApkPaths = splits,
+                    splitApkNames = pkg.splitNames?.toList().orEmpty(),
                     totalSourceBytes = paths.sumOf { File(it).length() },
                     nativeAbis = detectNativeAbis(paths)
                 )
