@@ -47,7 +47,7 @@ class SystemAccessActivity : ComponentActivity() {
             text = "Inspect Android storage and protected app paths. Root operations run only after the device superuser manager grants permission."
             textSize = 13f; setPadding(0, 8, 0, 12)
         })
-        root.addView(action("Check superuser / root access") { checkRoot() })
+        root.addView(action("Check superuser / root access") { checkRoot() })\n        root.addView(action("Browse protected files with root") {\n            startActivity(Intent(this, RootFileBrowserActivity::class.java))\n        })
         root.addView(action("Deep scan /storage/emulated/0/Android/data (root)") {
             runRootScan("/storage/emulated/0/Android/data", false)
         })
