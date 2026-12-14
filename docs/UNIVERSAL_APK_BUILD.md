@@ -84,3 +84,17 @@ The Android app does not currently execute bundletool's AAB-to-universal build. 
 The split analyzer reports component count, component names, file sizes, manifest presence, DEX count, native ABI directories, and obvious configuration split labels. These are structural observations, not proof of full resource dependency resolution, package signature equivalence, feature-module fusion, or runtime compatibility. Android PackageInstaller remains the authoritative installation path for the complete split set.
 
 The Android installed-split report also asks PackageManager to parse each component and reports package name, version code, signer SHA-256, resource-table presence, asset count, DEX count, and native ABI directories. It flags component package/version/signer mismatches where PackageManager exposes the metadata. These are diagnostic checks; they do not reconstruct bundle-level resource relationships.
+
+
+## APK-only Android export policy (2026-12)
+
+The Android app's user-facing export path is APK-only. A successful export writes one `.apk` document per selected application; it does not offer an archive of split components or a batch ZIP.
+
+- A single installed APK is copied byte-for-byte and SHA-256 verified after writing.
+- An APK Set may be used as an input source only when it contains a genuine `universal.apk`; the extracted APK is validated and copied unchanged.
+- Installed split packages are inspected by `UniversalApkReconstructionEngine` and `InstalledSplitAnalyzer`. The current Android implementation does not claim to rebuild a split-only installation into a universal APK. It reports why the source is insufficient and emits no partial/base-only APK.
+- The original AAB-to-universal Bundletool build is not yet integrated into the Android application. Windows companion support remains separate.
+- The engine deliberately refuses to infer resource merge rules, dynamic-feature fusing, module dependencies, or original bundle configuration from installed APK files alone. AAPT2/Apktool/DEX inspection does not recreate those missing bundle inputs.
+- Legacy split archive import/installation code, where present, is an input/install capability and is not an export format.
+
+Do not describe split reconstruction, AAB conversion on Android, or runtime compatibility as complete until the relevant source pipeline and device/emulator tests are implemented and pass.
