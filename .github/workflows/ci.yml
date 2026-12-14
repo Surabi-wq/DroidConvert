@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies Android storage, MediaStore, SAF traversal and Shizuku User Service.
+# CI verifies DroidConvert 0.3.0 storage, SAF traversal and Shizuku streaming exports.
 
 on:
   push:
