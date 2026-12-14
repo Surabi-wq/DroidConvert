@@ -88,7 +88,7 @@ The Android installed-split report also asks PackageManager to parse each compon
 
 ## APK-only Android export policy (2026-12)
 
-The Android app's user-facing export path is APK-only. A successful export writes one `.apk` document per selected application; it does not offer an archive of split components or a batch ZIP.
+The Android app's user-facing export path is APK-only. Batch archive export and the split-archive output picker have been removed. A successful export writes one `.apk` document per selected application; it does not offer an archive of split components or a batch ZIP.
 
 - A single installed APK is copied byte-for-byte and SHA-256 verified after writing.
 - An APK Set may be used as an input source only when it contains a genuine `universal.apk`; the extracted APK is validated and copied unchanged.
