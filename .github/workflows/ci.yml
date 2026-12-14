@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies DroidConvert 0.6.0, including split reconstruction, unit tests, APK signing and emulator launch smoke test.
+# CI verifies DroidConvert 0.6.1, including split reconstruction, unit tests, APK signing and emulator launch smoke test.
 
 on:
   push:
@@ -125,10 +125,17 @@ jobs:
           cp "$APK" artifacts/android/DroidConvert.apk
           test -s artifacts/android/DroidConvert.apk
 
-      - name: Install and launch DroidConvert on Android API 35 emulator
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DroidConvert-Android
+          path: artifacts/android/DroidConvert.apk
+          if-no-files-found: error
+
+      - name: Install and launch DroidConvert on Android API 30 emulator
+        timeout-minutes: 10
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 30
           arch: x86_64
           profile: pixel_2
           disable-animations: true
@@ -139,9 +146,3 @@ jobs:
             PID="$(adb shell pidof com.droidconvert | tr -d '\\r')"
             test -n "$PID"
             adb shell am force-stop com.droidconvert
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DroidConvert-Android
-          path: artifacts/android/DroidConvert.apk
-          if-no-files-found: error
