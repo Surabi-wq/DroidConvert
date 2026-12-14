@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import com.reandroid.apk.ApkModule
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
@@ -192,6 +193,20 @@ object CompleteSplitPackageExporter {
     ) {
         var expectedSigner: String? = null
         files.forEachIndexed { index, file ->
+            val expectedSplitName = if (index == 0) "" else item.splitApkNames[index - 1]
+            ApkModule.loadApkFile(file).use { module ->
+                require(module.packageName == item.packageName) {
+                    "Package identity mismatch in ${file.name}: ${module.packageName}."
+                }
+                val moduleVersion = module.versionCode.toLong() and 0xffffffffL
+                require(moduleVersion == (item.versionCode and 0xffffffffL)) {
+                    "APK manifest version mismatch in ${file.name}: $moduleVersion."
+                }
+                val actualSplitName = module.split.orEmpty()
+                require(actualSplitName == expectedSplitName) {
+                    "Split identity mismatch in ${file.name}: expected '$expectedSplitName', found '$actualSplitName'."
+                }
+            }
             val flags = if (Build.VERSION.SDK_INT >= 28) {
                 PackageManager.GET_SIGNING_CERTIFICATES
             } else PackageManager.GET_SIGNATURES
@@ -203,11 +218,6 @@ object CompleteSplitPackageExporter {
             val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
             require(version == item.versionCode) {
                 "Version mismatch in ${file.name}: expected ${item.versionCode}, found $version."
-            }
-            val actualSplitName = info.splitNames?.singleOrNull().orEmpty()
-            val expectedSplitName = if (index == 0) "" else item.splitApkNames[index - 1]
-            require(actualSplitName == expectedSplitName) {
-                "Split identity mismatch in ${file.name}: expected '$expectedSplitName', found '$actualSplitName'."
             }
             val signatures = if (Build.VERSION.SDK_INT >= 28) {
                 info.signingInfo?.apkContentsSigners
