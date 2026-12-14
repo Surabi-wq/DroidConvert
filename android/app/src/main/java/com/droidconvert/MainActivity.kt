@@ -57,15 +57,24 @@ class MainActivity : ComponentActivity() {
         worker.execute {
             var tempDir: File? = null
             try {
+                val inaccessibleSources = item.allApkPaths.any { path -> !File(path).let { it.isFile && it.canRead() } }
+                val rootManager = RootAccessManager()
+                val rootAvailable = inaccessibleSources && rootManager.inspect().available
+                val shizuku = ShizukuFileAccessSession.current()
                 val summary = if (!item.isSplitPackage) {
                     val installedSource = File(item.baseApkPath)
                     var temporaryCopy: File? = null
                     val source = if (installedSource.isFile && installedSource.canRead()) installedSource else {
-                        val service = ShizukuFileAccessSession.current()
-                            ?: throw SecurityException("Installed APK is not readable. Authorize Shizuku and retry.")
-                        File(cacheDir, "droidconvert-single-${item.packageName.replace('.', '_')}.apk").also {
-                            service.copyFileTo(item.baseApkPath, it) { control.cancelled.get() }
-                            temporaryCopy = it
+                        File(cacheDir, "droidconvert-single-${item.packageName.replace('.', '_')}.apk").also { destination ->
+                            if (rootAvailable) {
+                                rootManager.copyFileTo(item.baseApkPath, destination) { control.cancelled.get() }
+                            } else {
+                                val service = shizuku ?: throw SecurityException(
+                                    "Installed APK is not readable. Grant DroidConvert root access through a superuser manager, or authorize Shizuku."
+                                )
+                                service.copyFileTo(item.baseApkPath, destination) { control.cancelled.get() }
+                            }
+                            temporaryCopy = destination
                         }
                     }
                     try {
@@ -80,18 +89,21 @@ class MainActivity : ComponentActivity() {
                     }
                     tempDir = File(cacheDir, "reconstruct-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
                     require(tempDir!!.mkdirs()) { "Cannot create private reconstruction workspace." }
-                    val shizuku = ShizukuFileAccessSession.current()
                     val staged = item.allApkPaths.mapIndexed { index, path ->
                         control.checkCancelled()
                         val source = File(path)
                         if (source.isFile && source.canRead()) source else {
-                            val service = shizuku ?: throw SecurityException(
-                                "Installed component is not readable: ${source.name}. Authorize Shizuku and retry."
-                            )
                             val name = if (index == 0) "base" else item.splitApkNames[index - 1]
                             val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                            File(tempDir, "source-$index-$safe.apk").also {
-                                service.copyFileTo(path, it) { control.cancelled.get() }
+                            File(tempDir, "source-$index-$safe.apk").also { destination ->
+                                if (rootAvailable) {
+                                    rootManager.copyFileTo(path, destination) { control.cancelled.get() }
+                                } else {
+                                    val service = shizuku ?: throw SecurityException(
+                                        "Installed component is not readable: ${source.name}. Grant root access or authorize Shizuku."
+                                    )
+                                    service.copyFileTo(path, destination) { control.cancelled.get() }
+                                }
                             }
                         }
                     }
