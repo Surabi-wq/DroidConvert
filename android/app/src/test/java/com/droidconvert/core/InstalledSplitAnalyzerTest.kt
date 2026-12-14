@@ -8,7 +8,7 @@ import org.junit.Test
 
 class InstalledSplitAnalyzerTest {
     @Test
-    fun inventoriesBaseAndConfigurationSplitsWithoutClaimingTheyCanBeMerged() {
+    fun inventoriesBaseAndConfigurationSplitsForReconstructionPreflight() {
         val directory = createTempDir(prefix = "droidconvert-splits-")
         try {
             val base = File(directory, "base.apk").apply {
@@ -39,8 +39,8 @@ class InstalledSplitAnalyzerTest {
             assertEquals("Base APK", report.components[0].category)
             assertEquals("ABI configuration split", report.components[1].category)
             assertEquals("Language configuration split", report.components[2].category)
-            assertFalse("Installed splits must not be represented as a proven universal APK", report.canProduceUniversalApk)
-            assertTrue(report.limitation.contains("original App Bundle module graph"))
+            assertTrue("A complete, structurally readable split inventory should be eligible for the real merger", report.canProduceUniversalApk)
+            assertTrue(report.limitation.contains("ARSCLib binary reconstruction"))
         } finally {
             directory.deleteRecursively()
         }
