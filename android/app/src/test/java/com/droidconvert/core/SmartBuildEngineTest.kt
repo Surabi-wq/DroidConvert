@@ -18,7 +18,7 @@ class SmartBuildEngineTest {
     }
 
     @Test
-    fun routesCompleteInstalledSplitsToCompletePackageNotUniversalApk() {
+    fun routesCompleteInstalledSplitsToStandaloneReconstruction() {
         val item = InstalledPackage("Split", "com.example.split", "1", 2L,
             "/base.apk", listOf("/split.apk"), listOf("config.en"), 20L, emptySet())
         val components = listOf(
@@ -30,8 +30,8 @@ class SmartBuildEngineTest {
         val analysis = InstalledSplitAnalysis("com.example.split", 2L, components,
             emptyList(), false, "Original bundle metadata unavailable")
         val plan = SmartBuildEngine.planInstalled(item, analysis)
-        assertEquals(SmartBuildRoute.COMPLETE_SPLIT_PACKAGE, plan.route)
-        assertTrue(plan.explanation.contains("original AAB"))
+        assertEquals(SmartBuildRoute.RECONSTRUCT_STANDALONE_APK, plan.route)
+        assertTrue(plan.explanation.contains("ARSCLib"))
     }
 
     @Test
