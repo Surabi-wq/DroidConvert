@@ -226,13 +226,6 @@ object AntiSplitReconstructionEngine {
     private fun validateStandaloneManifest(module: ApkModule) {
         val manifest = module.androidManifest
         val root = manifest.manifestElement ?: error("Standalone manifest root is missing.")
-        val forbiddenAttributes = listOf(
-            "split", "splitTypes", "requiredSplitTypes", "configForSplit",
-            "isFeatureSplit", "isSplitRequired"
-        )
-        // The sanitizer removes these by local name; the explicit validation below
-        // also checks the binary XML tree for leftover split dependencies.
-        forbiddenAttributes.forEach { root.removeAttributesWithName(it) }
         val usesSplit = root.getElements("uses-split")
         require(!usesSplit.hasNext()) {
             "Standalone manifest still declares a dependency on an external split module."
