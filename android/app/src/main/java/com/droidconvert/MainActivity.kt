@@ -114,32 +114,11 @@ class MainActivity : ComponentActivity() {
         showExportProgress(if (splitArchive) "Preparing complete APK set…" else "Preparing APK export…")
         worker.execute {
             try {
-                val summary = if (splitArchive) {
-                    require(item.isSplitPackage) { "This package is not a split installation." }
-                    require(item.splitApkNames.size == item.splitApkPaths.size) {
-                        "Android did not provide a complete split-name map for this installation. Refresh the app list and retry; no incomplete file was exported."
-                    }
-                    require(item.splitApkNames.distinct().size == item.splitApkNames.size) { "Android returned duplicate split names." }
-                    val inputs = mutableListOf(ApkArchiveInput("base", File(item.baseApkPath)))
-                    item.splitApkPaths.forEachIndexed { index, path ->
-                        val splitName = item.splitApkNames[index]
-                        require(splitName.matches(Regex("[A-Za-z0-9._-]{1,100}"))) { "Android returned an invalid split name: $splitName" }
-                        inputs += ApkArchiveInput("split_${splitName}", File(path))
-                    }
-                    val receipt = contentResolver.openOutputStream(uri)?.use { output ->
-                        ApksArchiveBuilder.write(inputs, output, control)
-                    } ?: error("Unable to open the selected .apks destination")
-                    val verified = contentResolver.openInputStream(uri)?.use { input ->
-                        ApksArchiveVerifier.verify(input, receipt)
-                    } ?: error("Unable to read back the exported APK set")
-                    check(verified.verifiedComponents == inputs.size) { "APK set verification found missing components." }
-                    check(verified.verifiedBytes == receipt.bytesWritten) { "APK set verification found a size mismatch." }
-                    "Complete package set exported: ${verified.verifiedComponents} APK components · ${formatBytes(verified.verifiedBytes)} · SHA-256 verified. Use “Install complete APK set” in DroidConvert export history; Android does not install .apks archives by opening them as if they were a single .apk."
-                } else {
-                    require(!item.isSplitPackage) { "This app requires split components. Export it as a complete .apks package set instead of an incomplete base.apk." }
-                    val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver, control)
-                    "Single APK exported · ${formatBytes(result.bytes)} · SHA-256 read-back verified. The original APK bytes and signature were preserved."
+                require(!item.isSplitPackage) {
+                    UniversalApkReconstructionEngine.inspectInstalled(item, this).toUserReport()
                 }
+                val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver, control)
+                val summary = "Single APK exported · ${formatBytes(result.bytes)} · SHA-256 read-back verified. Original APK bytes and signature preserved."
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {
                     activeExportControl = null
@@ -302,8 +281,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun appPage() {
         heading("Installed applications","${apps.size} packages detected on this device.")
-        info("APK export and installation","Single installs use .apk; split installs use .apks.","IMPORTANT: Never extract this archive and tap base.apk. It is only one part of the app and Android will report it as incompatible. Use Install APK set from file to submit every component together.")
-        page.addView(button("Install APK set from file") { importSplitPackage.launch(arrayOf("application/zip", "application/octet-stream")) })
+        info("APK-only export","Every successful export produces exactly one .apk file.","Single-APK installations are copied byte-for-byte. Split installations are inspected for reconstruction feasibility; no ZIP/APKS fallback is generated.")
         val search=EditText(this).apply {
             hint="Search app name or package ID"; setSingleLine(true); textSize=14f; setTextColor(ink); setHintTextColor(muted)
             setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface,13,stroke); setText(query)
@@ -330,15 +308,6 @@ class MainActivity : ComponentActivity() {
         }
         page.addView(filters)
         page.addView(Button(this).apply { text=if(largestFirst) "Sort: Largest first" else "Sort: Name A–Z"; isAllCaps=false; setOnClickListener { largestFirst=!largestFirst; text=if(largestFirst) "Sort: Largest first" else "Sort: Name A–Z"; renderRows() } })
-        val selectionBar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
-        selectionBar.addView(text("0 applications selected", 12f, true, accent).apply { tag = "batch_count" })
-        val selectionActions = LinearLayout(this).apply { gravity = Gravity.END; orientation = LinearLayout.HORIZONTAL }
-        selectionActions.addView(button("Select visible") { visiblePackages().forEach { selectedPackageNames.add(it.packageName) }; updateBatchSelectionUi(); renderRows() })
-        selectionActions.addView(button("Clear") { selectedPackageNames.clear(); updateBatchSelectionUi(); renderRows() })
-        selectionActions.addView(button("Export selected (0)") { startBatchExport() }.apply { tag = "batch_export_button" })
-        selectionBar.addView(selectionActions)
-        page.addView(selectionBar)
-        updateBatchSelectionUi()
         val rows=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; tag="rows" }
         page.addView(rows); renderRows()
     }
@@ -367,40 +336,15 @@ class MainActivity : ComponentActivity() {
             val actions=LinearLayout(this).apply{gravity=Gravity.END}
             actions.addView(button("Details"){showDetails(item)})
             actions.addView(button("Analyze"){analyze(item)})
-            if (item.isSplitPackage) {
-                actions.addView(button("Universal APK check") {
-                    worker.execute {
-                        val report = runCatching { InstalledSplitAnalyzer.analyze(item, this).toUserReport() }
-                            .getOrElse { "Split analysis failed: ${it.message ?: "unknown error"}" }
-                        runOnUiThread { message("Universal APK reconstruction analysis", report) }
-                    }
-                })
-            }
-            actions.addView(button(if (item.isSplitPackage) "Export APK set" else "Export APK") {
+            actions.addView(button(if (item.isSplitPackage) "Build standalone APK" else "Export APK") {
                 selected = item
                 pendingOutputName = packageExportFileName(item)
                 if (item.isSplitPackage) {
-                    AlertDialog.Builder(this)
-                        .setTitle("Export complete APK set")
-                        .setMessage("This installation contains ${item.splitApkPaths.size + 1} APK components. DroidConvert will first analyze all available components. A standalone Universal APK cannot be safely rebuilt from installed splits without the original bundle metadata. You can export the complete .apks set for split-aware installation.")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Analyze first") { _, _ ->
-                            worker.execute {
-                                val report = runCatching { InstalledSplitAnalyzer.analyze(item, this).toUserReport() }
-                                    .getOrElse { "Split analysis failed: ${it.message ?: "unknown error"}" }
-                                runOnUiThread {
-                                    message("Universal APK reconstruction analysis", report)
-                                    AlertDialog.Builder(this)
-                                        .setTitle("Export complete APK set?")
-                                        .setMessage("A universal APK cannot be proven buildable from this installed split set. Export all components as .apks instead?")
-                                        .setNegativeButton("Cancel", null)
-                                        .setPositiveButton("Export .apks") { _, _ -> saveSplitPackage.launch(pendingOutputName) }
-                                        .show()
-                                }
-                            }
-                        }
-                        .setNeutralButton("Export .apks") { _, _ -> saveSplitPackage.launch(pendingOutputName) }
-                        .show()
+                    worker.execute {
+                        val report = runCatching { UniversalApkReconstructionEngine.inspectInstalled(item, this).toUserReport() }
+                            .getOrElse { "Reconstruction analysis failed: ${it.message ?: "unknown error"}" }
+                        runOnUiThread { message("Standalone APK reconstruction", report) }
+                    }
                 } else {
                     savePackage.launch(pendingOutputName)
                 }
@@ -416,7 +360,7 @@ class MainActivity : ComponentActivity() {
             .take(64)
             .ifBlank { "Application" }
         val packageId = item.packageName.replace('.', '_')
-        return "${label}_${packageId}" + if (item.isSplitPackage) ".apks" else ".apk"
+        return "${label}.apk"
     }
 
     private fun visiblePackages(): List<InstalledPackage> = apps.filter {
@@ -627,14 +571,14 @@ class MainActivity : ComponentActivity() {
     private fun settingsPage() {
         heading("Settings","Preferences and capability information.")
         info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
-        info("Export verification","Single APKs and complete split APK sets are verified after saving with SHA-256.","Split apps are exported as .apks archives containing the original base and split files. Install them from Export history so DroidConvert can stage every component in Android PackageInstaller.")
+        info("Export verification","Every successful export is one .apk file verified with SHA-256 read-back.","Split installations are analyzed first. DroidConvert will not export an incomplete base APK or create ZIP/APKS alternatives.")
         val inventory = PackageInventory(this)
         val visibility = if (inventory.hasBroadPackageVisibility()) "Broad package visibility available" else "Limited to packages visible through Android queries"
         info("Package inventory access",visibility,"On Android 11+, complete inventory requires QUERY_ALL_PACKAGES. Google Play requires an approved Permissions Declaration for eligible core use cases; the launcher-query fallback cannot show every installed package.")
         val installPermission = if (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) "Allowed by Android" else "Not allowed yet"
         info("Package installation permission",installPermission,"Enable Allow from this source in Android Settings before using Install package. Android always controls the final confirmation and compatibility checks.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
-        info("Version","DroidConvert 0.2.0","Application-data backup and APK repackaging are not implemented yet. Export attempt history is stored locally on this device.")
+        info("Version","DroidConvert 0.3.0","Standalone APK reconstruction is attempted only when source metadata is sufficient. Installed split APKs do not contain the original AAB build graph, so unsupported reconstructions are rejected with a technical report.")
     }
     private fun scan() {
         busy(true,"Scanning installed applications…")
