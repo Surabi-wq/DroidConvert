@@ -10,7 +10,7 @@
     </dist:module>
     <application>
         <activity
-            android:name=".FeatureActivity"
+            android:name="com.droidconvert.splitfixture.feature.FeatureActivity"
             android:exported="true" />
     </application>
 </manifest>
