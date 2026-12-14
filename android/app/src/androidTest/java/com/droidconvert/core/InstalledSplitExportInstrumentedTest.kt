@@ -19,7 +19,7 @@ class InstalledSplitExportInstrumentedTest {
         assertTrue("Bundletool split fixture is not visible to PackageManager.", item != null)
         val installed = item ?: error("Split fixture missing.")
         assertTrue("Fixture was not installed as a split package.", installed.isSplitPackage)
-        assertTrue("Fixture is missing the BCP-47 language split.", installed.splitApkNames.any { it.contains("+") })
+        assertTrue("Fixture is missing the French language split: ${installed.splitApkNames}", installed.splitApkNames.any { it.contains("fr", ignoreCase = true) })
         assertTrue("Fixture is missing the density split.", installed.splitApkNames.any { it.contains("xxhdpi") })
         assertTrue("Install-time feature split was not installed.", installed.splitApkNames.any { it.contains("feature", ignoreCase = true) })
         assertTrue("Split name/path mapping is incomplete.", installed.splitApkNames.size == installed.splitApkPaths.size)
