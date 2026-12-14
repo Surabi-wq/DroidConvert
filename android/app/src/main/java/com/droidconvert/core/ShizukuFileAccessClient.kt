@@ -25,7 +25,7 @@ class ShizukuFileAccessClient(private val context: Context) {
             return
         }
         if (remote != null) {
-            onState("Shizuku file service is already connected (UID ${runCatching { remote?.uid }.getOrNull() ?: "unknown"}).")
+            onState("Shizuku file service is already connected (UID ${runCatching { remote?.getUid() }.getOrNull() ?: "unknown"}).")
             return
         }
         val conn = object : ServiceConnection {
