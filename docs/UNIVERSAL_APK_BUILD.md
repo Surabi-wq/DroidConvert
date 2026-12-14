@@ -70,3 +70,15 @@ Automated checks performed by this builder:
 - Temporary output is removed if validation fails.
 
 These checks do not prove runtime behavior on every Android device. APK Analyzer inspection, ADB installation, and app-launch testing require a representative Android SDK/device test environment and have not been represented as completed merely because a build succeeded.
+
+## Android application workflow
+
+The Android app now includes an **Extract Universal APK from APK Set** action. It searches for the exact root entry `universal.apk`, extracts that payload to a private temporary file, checks APK ZIP structure, manifest and DEX presence, asks Android PackageManager to parse package metadata and return signing-certificate information, and then copies the unchanged APK bytes to the selected destination with SHA-256 read-back verification. Temporary files are deleted after success or failure. This path does not rebuild or re-sign the APK.
+
+For installed split applications, the Android app provides **Universal APK check**. It inventories each PackageManager-reported base/split path, checks readability and APK ZIP structure, reports manifest/DEX/native ABI data, and classifies recognizable ABI, density, and language split names. It reports that a universal APK cannot be safely reconstructed from installed split files alone and explains why. The complete `.apks` export and PackageInstaller-based split installation remain available as the compatible fallback.
+
+The Android app does not currently execute bundletool's AAB-to-universal build. Bundletool is a desktop JVM tool with a separate runtime/dependency model; the Windows companion remains the supported AAB build path. The Android app can consume the resulting `.apks` only when that archive contains `universal.apk`. A device-targeted split-only APK Set is not converted by guessing or ZIP repacking.
+
+## Android split analysis scope
+
+The split analyzer reports component count, component names, file sizes, manifest presence, DEX count, native ABI directories, and obvious configuration split labels. These are structural observations, not proof of full resource dependency resolution, package signature equivalence, feature-module fusion, or runtime compatibility. Android PackageInstaller remains the authoritative installation path for the complete split set.
