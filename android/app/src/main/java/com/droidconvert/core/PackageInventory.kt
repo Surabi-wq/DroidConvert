@@ -28,14 +28,18 @@ class PackageInventory(context: Context) {
         }
         return apps.mapNotNull { info ->
             try {
-                val base = info.sourceDir ?: return@mapNotNull null
-                val splits = info.splitSourceDirs?.toList().orEmpty()
-                val paths = listOf(base) + splits
                 val pkg = if (Build.VERSION.SDK_INT >= 33) {
                     packageManager.getPackageInfo(info.packageName, PackageManager.PackageInfoFlags.of(0))
                 } else {
                     packageManager.getPackageInfo(info.packageName, 0)
                 }
+                // Prefer the ApplicationInfo attached to PackageInfo: this keeps the
+                // package metadata and the source/split paths from the same snapshot.
+                val packageApp = pkg.applicationInfo ?: info
+                val base = packageApp.sourceDir ?: return@mapNotNull null
+                val splits = packageApp.splitSourceDirs?.toList().orEmpty()
+                val paths = listOf(base) + splits
+                val splitNames = pkg.splitNames?.toList().orEmpty()
                 val code = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
                 InstalledPackage(
                     label = packageManager.getApplicationLabel(info).toString(),
@@ -44,8 +48,8 @@ class PackageInventory(context: Context) {
                     versionCode = code,
                     baseApkPath = base,
                     splitApkPaths = splits,
-                    splitApkNames = pkg.splitNames?.toList().orEmpty(),
-                    totalSourceBytes = paths.sumOf { File(it).length() },
+                    splitApkNames = splitNames,
+                    totalSourceBytes = paths.sumOf { path -> File(path).takeIf { it.isFile && it.canRead() }?.length() ?: 0L },
                     nativeAbis = detectNativeAbis(paths)
                 )
             } catch (_: PackageManager.NameNotFoundException) {
