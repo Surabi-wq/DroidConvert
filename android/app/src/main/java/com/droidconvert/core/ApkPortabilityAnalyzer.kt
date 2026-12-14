@@ -108,7 +108,7 @@ object ApkPortabilityAnalyzer {
         if (sharedLibraries.isNotEmpty()) {
             warnings += "The installed app reports shared-library dependencies. Those libraries may not exist on another manufacturer's device."
         }
-        if (parsed.applicationInfo?.flags?.and(android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) {
+        if (((parsed.applicationInfo?.flags ?: 0) and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) {
             warnings += "This package is installed as a system app on the source device; another device may not provide its privileged platform integration."
         }
         val dexReport = DexDependencyAnalyzer.analyze(listOf(file), installed.packageName)
