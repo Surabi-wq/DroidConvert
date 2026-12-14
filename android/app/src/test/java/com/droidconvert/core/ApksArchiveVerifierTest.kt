@@ -10,11 +10,11 @@ import java.io.File
 class ApksArchiveVerifierTest {
     @Test fun verifiesAllExportedComponentBytesAndManifest() {
         val base = ApkTestFixture.create("base")
-        val split = ApkTestFixture.create("split", manifest = false)
+        val split = ApkTestFixture.create("split", manifest = true)
         try {
             val output = ByteArrayOutputStream()
             val receipt = ApksArchiveBuilder.write(
-                listOf(ApkArchiveInput("base", base), ApkArchiveInput("config.arm64_v8a", split)),
+                listOf(ApkArchiveInput("base", base), ApkArchiveInput("split_config.arm64_v8a", split)),
                 output
             )
             val verified = ApksArchiveVerifier.verify(ByteArrayInputStream(output.toByteArray()), receipt)
