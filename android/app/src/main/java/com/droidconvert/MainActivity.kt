@@ -156,7 +156,7 @@ class MainActivity : ComponentActivity() {
                     )
                     val analysis = InstalledSplitAnalyzer.analyze(stagedItem, this)
                     val plan = SmartBuildEngine.planInstalled(stagedItem, analysis)
-                    require(plan.route == SmartBuildRoute.COMPLETE_SPLIT_PACKAGE) {
+                    require(plan.route == SmartBuildRoute.RECONSTRUCT_STANDALONE_APK) {
                         "${plan.title}\n${plan.explanation}\n\n${analysis.toUserReport()}"
                     }
                     val rebuilt = AntiSplitReconstructionEngine.build(
