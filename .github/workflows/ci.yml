@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies DroidConvert 0.3.0 with recursive SAF browsing, file operations and Shizuku streaming export.
+# CI verifies DroidConvert 0.5.0 including ARSCLib binary split reconstruction and apksig output verification.
 
 on:
   push:
