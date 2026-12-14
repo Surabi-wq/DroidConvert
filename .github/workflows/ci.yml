@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies Android system storage, MediaStore and Shizuku integration.
+# CI verifies Android storage, MediaStore and Shizuku User Service.
 
 on:
   push:
