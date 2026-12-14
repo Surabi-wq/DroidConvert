@@ -112,18 +112,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build installable Android package
+      - name: Build installable Android release package
         working-directory: android
-        run: gradle assembleDebug :split-fixture:bundleRelease
-      - name: Validate and rename Android APK artifact
+        run: gradle assembleRelease :split-fixture:bundleRelease
+      - name: Sign and validate Android release APK
         run: |
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
           test -s "$APK"
           unzip -t "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           mkdir -p artifacts/android
-          cp "$APK" artifacts/android/DroidConvert.apk
+          SIGNING_PASS="$(openssl rand -hex 32)"
+          echo "::add-mask::$SIGNING_PASS"
+          keytool -genkeypair -noprompt -keystore /tmp/droidconvert-ci-release.p12 -storetype PKCS12 -storepass "$SIGNING_PASS" -keypass "$SIGNING_PASS" -alias droidconvert -dname "CN=DroidConvert Release" -keyalg RSA -keysize 2048 -validity 10000
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks /tmp/droidconvert-ci-release.p12 --ks-type PKCS12 --ks-key-alias droidconvert --ks-pass "pass:$SIGNING_PASS" --key-pass "pass:$SIGNING_PASS" --out artifacts/android/DroidConvert.apk "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs artifacts/android/DroidConvert.apk
+          unzip -t artifacts/android/DroidConvert.apk
           test -s artifacts/android/DroidConvert.apk
+          rm -f /tmp/droidconvert-ci-release.p12
       - uses: actions/upload-artifact@v4
         with:
           name: DroidConvert-Android
@@ -163,6 +168,9 @@ jobs:
             adb shell monkey -p com.droidconvert 1
             sleep 3
             test -n "$(adb shell pidof com.droidconvert | tr -d '\\r')"
+            # Connected Android instrumentation uses the debug test variant.
+            # Remove the release-signed package before Gradle installs that test APK.
+            adb uninstall com.droidconvert
             curl -fsSL -o /tmp/bundletool.jar https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar
             keytool -genkeypair -keystore /tmp/fixture.keystore -storepass fixturepass -keypass fixturepass -alias fixture -dname "CN=DroidConvert Split Fixture" -keyalg RSA -keysize 2048 -validity 10000
             printf '%s\\n' '{"supportedAbis":["x86_64"],"supportedLocales":["fr-FR"],"screenDensity":420,"sdkVersion":35}' > /tmp/fixture-device.json
@@ -173,9 +181,17 @@ jobs:
             find /tmp/split-fixture-apks -type f -name '*.apk' -print0 | sort -z | xargs -0 adb install-multiple -r
             test "$(adb shell pm path com.droidconvert.splitfixture | wc -l)" -gt 1
             (cd android && gradle connectedAndroidTest)
+            adb pull /sdcard/Android/data/com.droidconvert/files/fixture-reconstructed.apk /tmp/fixture-reconstructed.apk
+            test -s /tmp/fixture-reconstructed.apk
+            adb uninstall com.droidconvert
+            adb install -r artifacts/android/DroidConvert.apk
+            adb shell monkey -p com.droidconvert 1
+            sleep 3
+            test -n "$(adb shell pidof com.droidconvert | tr -d '\\r')"
             adb shell pm uninstall com.droidconvert.splitfixture
-            adb install -r /sdcard/Android/data/com.droidconvert/files/fixture-reconstructed.apk
+            adb install -r /tmp/fixture-reconstructed.apk
             adb shell monkey -p com.droidconvert.splitfixture 1
             sleep 3
             test -n "$(adb shell pidof com.droidconvert.splitfixture | tr -d '\\r')"
             adb shell am force-stop com.droidconvert.splitfixture
+            adb shell am force-stop com.droidconvert
