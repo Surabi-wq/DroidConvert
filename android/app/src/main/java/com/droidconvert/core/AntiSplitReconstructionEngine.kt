@@ -142,7 +142,7 @@ object AntiSplitReconstructionEngine {
     }
 
     /**
-     * Split manifest sanitation adapted from REAndroid APKEditor's Apache-2.0
+     * Split manifest sanitation adapted from REAndroid APKEditor's Apache-2.0 implementation (Copyright 2022 REAndroid; see THIRD_PARTY_NOTICES.md).
      * Merger implementation. It removes split-only manifest declarations and
      * resource-table references used by Play's split delivery metadata.
      */

@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies DroidConvert 0.5.0 including ARSCLib binary split reconstruction and apksig output verification.
+# CI verifies DroidConvert 0.6.0, including split reconstruction, unit tests, APK signing and emulator launch smoke test.
 
 on:
   push:
@@ -124,6 +124,21 @@ jobs:
           mkdir -p artifacts/android
           cp "$APK" artifacts/android/DroidConvert.apk
           test -s artifacts/android/DroidConvert.apk
+
+      - name: Install and launch DroidConvert on Android API 35 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -n com.droidconvert/.MainActivity
+            sleep 5
+            PID="$(adb shell pidof com.droidconvert | tr -d '\\r')"
+            test -n "$PID"
+            adb shell am force-stop com.droidconvert
 
       - uses: actions/upload-artifact@v4
         with:
