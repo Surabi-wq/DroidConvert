@@ -118,3 +118,34 @@ The DroidConvert split archive is a documented app-specific container (`droidcon
 Each source component is structurally validated before packaging. The exporter streams component bytes, calculates SHA-256, checks that source size and modification time did not change during export, and hashes the complete output again after reading it back from the selected document provider. The package manifest is stored as the final ZIP entry; the installer accepts entries in this order and validates the manifest after all component streams have been staged.
 
 Automated routing tests cover direct single APK export, complete split-package fallback, and incomplete inventory rejection. These tests do not replace physical-device installation tests.
+
+## Android 0.5.0 — on-device standalone split reconstruction
+
+The installed-app export action now targets exactly one `.apk` for both single-APK and split-APK installations.
+
+### Split reconstruction pipeline
+
+1. Read PackageManager base and split paths/names.
+2. Stage every reported component into a private workspace (streaming; Shizuku is used only when the app UID cannot read a source path and the user has authorized it).
+3. Validate each component's ZIP payload, manifest, package name, version code and signing-certificate digest.
+4. Load all component APKs as ARSCLib modules.
+5. Merge binary resources, binary XML manifests, DEX entries, assets and native libraries using `ApkBundle.mergeModules(true)`.
+6. Remove split-only manifest declarations and split-delivery metadata from the merged manifest.
+7. Write a new unsigned APK, sign it with the app's persistent AndroidKeyStore signing identity using apksig v1/v2/v3, and verify the signature.
+8. Re-parse the output with Android PackageManager, validate the APK ZIP payload, and verify that native library entries and DEX are present.
+9. Export one `.apk` to the SAF destination and verify the saved bytes by SHA-256 read-back.
+
+### Dependencies and provenance
+
+- `io.github.reandroid:ARSCLib:1.4.0` — Apache-2.0; binary Android resource table, manifest and APK module operations.
+- `com.android.tools.build:apksig:8.7.3` — APK signing and signature verification.
+- REA is MIT-licensed, but its Android APK decompilation workflow runs as a host-side Node/MCP workflow with JADX and a full JDK; it is not a drop-in Android library. The on-device implementation uses ARSCLib-based structural evidence and does not claim that the REA MCP runtime is embedded.
+- ApkRepacker-Revived is GPL-3.0. Its source was reviewed as a technical reference only; its GPL implementation code is not copied into DroidConvert.
+
+### Signature and installation identity
+
+A reconstructed APK cannot retain the original Play Store signature after binary modification. DroidConvert signs the output with a persistent app-private AndroidKeyStore key. The output is a valid newly signed APK if all validation passes, but it will not be accepted as an update over the publisher-signed Play Store installation when the signing identities differ. The user may need to uninstall the original before installing the reconstructed copy. This is normal Android package-signature enforcement, not a file-format difference.
+
+### Scope of the result
+
+The merger operates on the complete component set reported by PackageManager and refuses missing/unreadable components, package/version mismatches or signer inconsistencies. Dynamic feature modules that were not installed on the device are not present in that source set. A successful structural/signature validation is not a substitute for installation and runtime testing on a target device. PairIP/anti-tamper checks, Play licensing, server-side entitlements and DRM are not bypassed.
