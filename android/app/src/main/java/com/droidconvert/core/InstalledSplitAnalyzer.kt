@@ -57,9 +57,9 @@ data class InstalledSplitAnalysis(
             missingComponents.forEach { appendLine("• $it") }
         }
         appendLine()
-        appendLine("Universal APK reconstruction: NOT SAFE FROM INSTALLED SPLITS")
+        appendLine("Standalone APK reconstruction preflight: ${if (canProduceUniversalApk) "READY TO ATTEMPT" else "BLOCKED"}")
         appendLine(limitation)
-        appendLine("Alternative: export the complete .apks set for split-aware installation, or provide the original .aab / an APK Set containing universal.apk.")
+        appendLine("Final build status is determined only after ARSCLib merge, signing, APK structure validation and signature verification.")
     }
 }
 
