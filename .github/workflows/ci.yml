@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies DroidConvert 0.6.3 APK-only export, unit tests, APK signing and emulator launch/reconstruction smoke tests.
+# CI verifies DroidConvert 0.8.2 experimental single and split APK reconstruction, split reconstruction fixture, unit tests, APK signing and emulator launch.
 
 on:
   push:
@@ -114,7 +114,19 @@ jobs:
           gradle-version: '8.9'
       - name: Build installable Android release package
         working-directory: android
-        run: gradle assembleRelease :split-fixture:bundleRelease
+        shell: bash
+        run: |
+          # Maven Central may transiently return HTTP 429 during concurrent CI jobs.
+          # Retry the exact build instead of treating a rate-limit response as a code failure.
+          for attempt in 1 2 3; do
+            if gradle assembleRelease :split-fixture:bundleRelease; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep "$((attempt * 20))"
+            fi
+          done
+          exit 1
       - name: Sign and validate Android release APK
         run: |
           APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -152,18 +164,10 @@ jobs:
           disable-animations: true
           script: |
             adb wait-for-device
-            for attempt in $(seq 1 90); do
-              BOOT="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
-              API="$(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\\r' || true)"
-              PM_READY="$(adb shell pm list packages --user 0 2>/dev/null | head -n 1 | tr -d '\\r' || true)"
-              if [ "$BOOT" = "1" ] && [ "$API" = "35" ] && [ -n "$PM_READY" ]; then
-                break
-              fi
-              sleep 2
-            done
-            test "$(adb shell getprop sys.boot_completed | tr -d '\\r')" = "1"
-            test "$(adb shell getprop ro.build.version.sdk | tr -d '\\r')" = "35"
-            test -n "$(adb shell pm list packages --user 0 | head -n 1)"
+            # The emulator action already waits for Android boot; assert readiness without a multi-line shell loop.
+            test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+            test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "35"
+            adb shell pm list packages --user 0 | grep -q '^package:'
             adb install -r artifacts/android/DroidConvert.apk
             adb shell monkey -p com.droidconvert 1
             sleep 3

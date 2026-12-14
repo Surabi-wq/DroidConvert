@@ -57,20 +57,39 @@ class MainActivity : ComponentActivity() {
         worker.execute {
             var tempDir: File? = null
             try {
+                val inaccessibleSources = item.allApkPaths.any { path -> !File(path).let { it.isFile && it.canRead() } }
+                val rootManager = RootAccessManager()
+                val rootAvailable = inaccessibleSources && rootManager.inspect().available
+                val shizuku = ShizukuFileAccessSession.current()
                 val summary = if (!item.isSplitPackage) {
                     val installedSource = File(item.baseApkPath)
                     var temporaryCopy: File? = null
                     val source = if (installedSource.isFile && installedSource.canRead()) installedSource else {
-                        val service = ShizukuFileAccessSession.current()
-                            ?: throw SecurityException("Installed APK is not readable. Authorize Shizuku and retry.")
-                        File(cacheDir, "droidconvert-single-${item.packageName.replace('.', '_')}.apk").also {
-                            service.copyFileTo(item.baseApkPath, it) { control.cancelled.get() }
-                            temporaryCopy = it
+                        File(cacheDir, "droidconvert-single-${item.packageName.replace('.', '_')}.apk").also { destination ->
+                            if (rootAvailable) {
+                                rootManager.copyFileTo(item.baseApkPath, destination) { control.cancelled.get() }
+                            } else {
+                                val service = shizuku ?: throw SecurityException(
+                                    "Installed APK is not readable. Grant DroidConvert root access through a superuser manager, or authorize Shizuku."
+                                )
+                                service.copyFileTo(item.baseApkPath, destination) { control.cancelled.get() }
+                            }
+                            temporaryCopy = destination
                         }
                     }
+                    tempDir = File(cacheDir, "rebuild-single-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
+                    require(tempDir!!.mkdirs()) { "Cannot create standalone reconstruction workspace." }
                     try {
-                        val result = ApkExporter.export(source, uri, contentResolver, control)
-                        "Original standalone APK exported · ${formatBytes(result.bytes)} · SHA-256 verified · original signature preserved."
+                        val stagedItem = item.copy(
+                            baseApkPath = source.absolutePath,
+                            splitApkPaths = emptyList()
+                        )
+                        val rebuilt = AntiSplitReconstructionEngine.build(
+                            stagedItem, listOf(source), this, File(tempDir, "build"), control
+                        )
+                        val portability = ApkPortabilityAnalyzer.analyze(rebuilt.output, this, stagedItem)
+                        val result = ApkExporter.export(rebuilt.output, uri, contentResolver, control)
+                        "Experimental standalone APK reconstruction with ARSCLib · original single APK source · rebuilt manifest/resources/DEX/native payload · ${rebuilt.dexCount} DEX files · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(result.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}.\n\nCross-device compatibility audit:\n${portability.toUserReport()}\n\nThe rebuilt APK is re-signed with DroidConvert's export certificate. Signature-bound services, privileged system permissions and OEM integrations may behave differently."
                     } finally {
                         temporaryCopy?.delete()
                     }
@@ -80,18 +99,21 @@ class MainActivity : ComponentActivity() {
                     }
                     tempDir = File(cacheDir, "reconstruct-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
                     require(tempDir!!.mkdirs()) { "Cannot create private reconstruction workspace." }
-                    val shizuku = ShizukuFileAccessSession.current()
                     val staged = item.allApkPaths.mapIndexed { index, path ->
                         control.checkCancelled()
                         val source = File(path)
                         if (source.isFile && source.canRead()) source else {
-                            val service = shizuku ?: throw SecurityException(
-                                "Installed component is not readable: ${source.name}. Authorize Shizuku and retry."
-                            )
                             val name = if (index == 0) "base" else item.splitApkNames[index - 1]
                             val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                            File(tempDir, "source-$index-$safe.apk").also {
-                                service.copyFileTo(path, it) { control.cancelled.get() }
+                            File(tempDir, "source-$index-$safe.apk").also { destination ->
+                                if (rootAvailable) {
+                                    rootManager.copyFileTo(path, destination) { control.cancelled.get() }
+                                } else {
+                                    val service = shizuku ?: throw SecurityException(
+                                        "Installed component is not readable: ${source.name}. Grant root access or authorize Shizuku."
+                                    )
+                                    service.copyFileTo(path, destination) { control.cancelled.get() }
+                                }
                             }
                         }
                     }
@@ -107,8 +129,9 @@ class MainActivity : ComponentActivity() {
                     val rebuilt = AntiSplitReconstructionEngine.build(
                         item, staged, this, File(tempDir, "build"), control
                     )
+                    val portability = ApkPortabilityAnalyzer.analyze(rebuilt.output, this, item)
                     val exported = ApkExporter.export(rebuilt.output, uri, contentResolver, control)
-                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.dexClassCount} DEX classes · ${rebuilt.dexMethodCount} methods · ${rebuilt.dexFieldCount} fields · ${rebuilt.crossComponentDependencyCount} cross-split class links · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}."
+                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.dexClassCount} DEX classes · ${rebuilt.dexMethodCount} methods · ${rebuilt.dexFieldCount} fields · ${rebuilt.crossComponentDependencyCount} cross-split class links · ${rebuilt.unresolvedPackageTypeReferences} unresolved in-package references recorded · ${if (rebuilt.unresolvedPackageTypeReferences > 0) "optional/on-demand code references may affect features not installed on this device" else "no unresolved in-package references found"} · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}.\n\nCross-device compatibility audit:\n${portability.toUserReport()}"
                 }
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {
@@ -120,13 +143,20 @@ class MainActivity : ComponentActivity() {
                 val cancelled = e is CancellationException
                 deletePartialDestination(uri)
                 val failureMessage = if (cancelled) "Ekspor dibatalkan. Berkas sementara sudah dibersihkan." else friendlyExportFailure(e)
-                addHistory(outputName, uri.toString(), false, failureMessage, if (cancelled) "cancelled" else "failed")
+                val technicalDetails = generateSequence(e as Throwable) { it.cause }
+                    .map { "${it.javaClass.simpleName}: ${it.message.orEmpty()}" }
+                    .distinct()
+                    .take(5)
+                    .joinToString("\n")
+                val recordedFailure = if (cancelled) failureMessage else failureMessage + "\nRincian teknis:\n" + technicalDetails
+                addHistory(outputName, uri.toString(), false, recordedFailure, if (cancelled) "cancelled" else "failed")
                 runOnUiThread {
                     activeExportControl = null
                     busy(false, if (cancelled) "Export cancelled" else "Standalone APK reconstruction failed")
                     message(
                         if (cancelled) "Export cancelled" else "APK tunggal tidak dapat dibuat",
-                        failureMessage + "\n\nTidak ada arsip, berkas split, atau APK kosong yang diberikan. Aplikasi asli tetap tidak berubah."
+                        failureMessage + (if (cancelled) "" else "\n\nRincian teknis:\n" + technicalDetails) +
+                            "\n\nTidak ada arsip, berkas split, atau APK kosong yang diberikan. Aplikasi asli tetap tidak berubah."
                     )
                 }
             } finally {
@@ -146,7 +176,13 @@ class MainActivity : ComponentActivity() {
         brand.addView(text("DroidConvert",21f,true,ink))
         brand.addView(text("APK WORKSPACE",10f,true,muted))
         header.addView(brand, LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(text("DC",14f,true,Color.WHITE).apply { gravity=Gravity.CENTER; background=shape(accent,12); setPadding(dp(12),dp(9),dp(12),dp(9)) })
+        header.addView(Button(this).apply {
+            text = "⚙ Settings"
+            textSize = 12f
+            isAllCaps = false
+            contentDescription = "Open Settings"
+            setOnClickListener { current = "Settings"; render() }
+        }, LinearLayout.LayoutParams(-2, dp(44)))
         root.addView(header)
         progress = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { visibility=View.GONE; isIndeterminate=true }
         root.addView(progress,LinearLayout.LayoutParams(-1,dp(3)))
@@ -194,7 +230,7 @@ class MainActivity : ComponentActivity() {
 
     private fun navigation() = LinearLayout(this).apply {
         gravity=Gravity.CENTER; setPadding(dp(4),dp(5),dp(4),dp(5)); setBackgroundColor(surface)
-        listOf("Home","Apps","Analyze","History","Settings").forEach { name ->
+        listOf("Home","Apps","Analyze","History").forEach { name ->
             addView(Button(this@MainActivity).apply {
                 text=name; textSize=11f; isAllCaps=false; minHeight=dp(48); isSelected=current==name; contentDescription="$name tab"
                 setTextColor(if(current==name) accent else muted); setBackgroundColor(Color.TRANSPARENT)
@@ -517,7 +553,7 @@ class MainActivity : ComponentActivity() {
         val installPermission = if (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) "Allowed by Android" else "Not allowed yet"
         info("Package installation permission",installPermission,"Enable Allow from this source in Android Settings before using Install package. Android always controls the final confirmation and compatibility checks.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
-        info("Version","DroidConvert 0.6.3","APK tunggal asli diekspor tanpa perubahan. Komponen split yang terpasang digabung secara struktural dengan ARSCLib menjadi satu APK dan hanya disimpan setelah validasi berhasil. Fitur on-demand yang belum terpasang tidak dapat dipulihkan; aplikasi dengan proteksi atau pemeriksaan sertifikat dapat menolak hasil rekonstruksi.")
+        info("Version","DroidConvert 0.8.0","APK tunggal asli diekspor tanpa perubahan. Komponen split yang terpasang digabung secara struktural dengan ARSCLib menjadi satu APK dan hanya disimpan setelah validasi berhasil. Fitur on-demand yang belum terpasang tidak dapat dipulihkan; aplikasi dengan proteksi atau pemeriksaan sertifikat dapat menolak hasil rekonstruksi.")
     }
     private fun scan() {
         busy(true,"Scanning installed applications…")

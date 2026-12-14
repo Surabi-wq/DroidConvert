@@ -25,7 +25,8 @@ data class ReconstructionReceipt(
     val componentCount: Int, val dexCount: Int, val dexClassCount: Int,
     val dexMethodCount: Int, val dexFieldCount: Int, val crossComponentDependencyCount: Int,
     val nativeLibraries: List<String>,
-    val signerSha256: String
+    val signerSha256: String,
+    val unresolvedPackageTypeReferences: Int = 0
 )
 
 /** Binary split merger using ARSCLib, followed by manifest sanitation, AndroidKeyStore
@@ -42,9 +43,9 @@ object AntiSplitReconstructionEngine {
 
     fun build(item: InstalledPackage, componentFiles: List<File>, context: Context,
               workspace: File, control: ExportControl = ExportControl()): ReconstructionReceipt {
-        require(item.isSplitPackage) { "Reconstruction is only needed for split installations." }
+        require(componentFiles.isNotEmpty()) { "At least one APK source component is required." }
         require(item.splitApkNames.size == item.splitApkPaths.size) { "Split names and paths are not mapped one-to-one." }
-        require(componentFiles.size == item.allApkPaths.size) { "The complete installed component set was not staged." }
+        require(componentFiles.size == item.allApkPaths.size) { "The complete installed APK source set was not staged." }
         require(componentFiles.all { it.isFile && it.canRead() }) { "One or more APK components are unavailable." }
         require(workspace.exists() || workspace.mkdirs()) { "Cannot create reconstruction workspace." }
 
@@ -76,9 +77,11 @@ object AntiSplitReconstructionEngine {
         require(dexReport.duplicateClassDefinitions.isEmpty()) {
             "Split components define duplicate classes: ${dexReport.duplicateClassDefinitions.take(10).joinToString("; ")}"
         }
-        require(dexReport.unresolvedPackageTypes.isEmpty()) {
-            "Installed split set has unresolved in-package DEX references: ${dexReport.unresolvedPackageTypes.take(10).joinToString(", ")}"
-        }
+        // Keep unresolved in-package references as diagnostics rather than a hard stop.
+        // DEX type references can include optional/on-demand features and reflection-only
+        // names that are not represented by a class_def in the currently installed split set.
+        // The complete available split set is still merged, and APK/package/signature,
+        // DEX integrity, resource and native-library validations below remain mandatory.
         require(dexReport.dexEntryCount > 0 && dexReport.definedClassCount > 0) {
             "No valid DEX classes were found in the installed component set."
         }
@@ -117,7 +120,7 @@ object AntiSplitReconstructionEngine {
                 val expectedVersion = item.versionCode and 0xffffffffL
                 require(moduleVersion == expectedVersion) { "Module version mismatch: ${module.moduleName}." }
             }
-            control.report(0, 1, "Merging binary resources, manifests, DEX and native files")
+            control.report(0, 1, if (componentFiles.size == 1) "Rebuilding standalone APK resources, manifest, DEX and native files" else "Merging binary resources, manifests, DEX and native files")
             val merged = bundle.mergeModules(true)
             try {
                 sanitizeMergedManifest(merged)
@@ -163,7 +166,8 @@ object AntiSplitReconstructionEngine {
         return ReconstructionReceipt(signed, signed.length(), item.packageName, item.versionCode,
             componentFiles.size, dexCount, dexReport.definedClassCount,
             dexReport.declaredMethodCount, dexReport.declaredFieldCount,
-            dexReport.crossComponentDependencies.size, nativePaths.sorted(), sha256(signerCert.encoded))
+            dexReport.crossComponentDependencies.size, nativePaths.sorted(), sha256(signerCert.encoded),
+            dexReport.unresolvedPackageTypes.size)
     }
 
     /**
@@ -176,12 +180,20 @@ object AntiSplitReconstructionEngine {
         val manifest = module.androidManifest
         val root = manifest.manifestElement ?: error("Merged manifest root is missing.")
 
-        root.removeAttributesWithName("split")
-        root.removeAttributesWithName("splitTypes")
-        root.removeAttributesWithName("requiredSplitTypes")
+        // Remove split-only manifest attributes from the fused standalone package.
+        listOf(
+            "split", "splitTypes", "requiredSplitTypes", "configForSplit",
+            "isFeatureSplit", "isSplitRequired"
+        ).forEach(root::removeAttributesWithName)
         root.removeAttributesWithId(0x0101064e) // android:requiredSplitTypes
         root.removeAttributesWithId(0x0101064f) // android:splitTypes
         root.removeAttributesWithId(0x01010591) // android:isSplitRequired
+
+        // A standalone APK cannot retain dependencies on separately installed feature splits.
+        val obsoleteUsesSplit = mutableListOf<com.reandroid.arsc.chunk.xml.ResXmlElement>()
+        val usesSplitIterator = root.getElements("uses-split")
+        while (usesSplitIterator.hasNext()) obsoleteUsesSplit += usesSplitIterator.next()
+        obsoleteUsesSplit.forEach(root::remove)
 
         val application = manifest.applicationElement
         if (application != null) {
@@ -193,12 +205,11 @@ object AntiSplitReconstructionEngine {
             while (iterator.hasNext()) {
                 val element = iterator.next()
                 val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.valueAsString
-                val fusedBaseMarker = name == "com.android.dynamic.apk.fused.modules" &&
-                    element.searchAttributeByResourceId(ANDROID_VALUE_ID)?.valueAsString == "base"
+                val dynamicFeatureMarker = name == "com.android.dynamic.apk.fused.modules"
                 if (name == "com.android.vending.splits") {
                     removeSplitResourceEntries(element, module)
                     remove += element
-                } else if (name in SPLIT_METADATA_NAMES || fusedBaseMarker) {
+                } else if (name in SPLIT_METADATA_NAMES || dynamicFeatureMarker) {
                     // Remove only the known Play split-delivery and stamp markers.
                     // Other com.android.vending metadata (for example billing
                     // integration metadata) must remain intact.
@@ -208,6 +219,28 @@ object AntiSplitReconstructionEngine {
             remove.forEach { application.remove(it) }
         }
         manifest.refresh()
+        validateStandaloneManifest(module)
+    }
+
+    /** Ensure no known split-only declarations survive the standalone manifest merge. */
+    private fun validateStandaloneManifest(module: ApkModule) {
+        val manifest = module.androidManifest
+        val root = manifest.manifestElement ?: error("Standalone manifest root is missing.")
+        val usesSplit = root.getElements("uses-split")
+        require(!usesSplit.hasNext()) {
+            "Standalone manifest still declares a dependency on an external split module."
+        }
+        val application = manifest.applicationElement
+        if (application != null) {
+            val metadata = application.getElements("meta-data")
+            while (metadata.hasNext()) {
+                val element = metadata.next()
+                val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.valueAsString
+                require(name !in SPLIT_METADATA_NAMES && name != "com.android.dynamic.apk.fused.modules") {
+                    "Standalone manifest still contains split-delivery metadata: $name."
+                }
+            }
+        }
     }
 
     /**

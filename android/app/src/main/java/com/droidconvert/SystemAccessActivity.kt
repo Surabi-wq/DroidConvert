@@ -1,6 +1,7 @@
 package com.droidconvert
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.droidconvert.core.AdvancedFileSystemExplorer
 import com.droidconvert.core.PermissionCapabilityAnalyzer
+import com.droidconvert.core.RootAccessManager
 import com.droidconvert.core.SystemWideFileAccessManager
 import com.droidconvert.core.ShizukuFileAccessClient
 import com.droidconvert.core.ShizukuFileAccessSession
@@ -33,6 +35,7 @@ class SystemAccessActivity : ComponentActivity() {
     private lateinit var shizukuClient: ShizukuFileAccessClient
     private lateinit var content: LinearLayout
     private val scanCancelled = AtomicBoolean(false)
+    private val rootScanCancelled = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,8 +44,28 @@ class SystemAccessActivity : ComponentActivity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 20, 24, 24) }
         root.addView(TextView(this).apply { text = "System Access Center"; textSize = 23f })
         root.addView(TextView(this).apply {
-            text = "Live capability checks. Access remains limited by Android, provider grants, SELinux and the active Shizuku identity."
+            text = "Inspect Android storage and protected app paths. Root operations run only after the device superuser manager grants permission."
             textSize = 13f; setPadding(0, 8, 0, 12)
+        })
+        root.addView(action("Check superuser / root access") { checkRoot() })
+        root.addView(action("Browse protected files with root") {
+            startActivity(Intent(this, RootFileBrowserActivity::class.java))
+        })
+        root.addView(action("Deep scan /storage/emulated/0/Android/data (root)") {
+            runRootScan("/storage/emulated/0/Android/data", false)
+        })
+        root.addView(action("Deep scan /storage/emulated/0/Android/obb (root)") {
+            runRootScan("/storage/emulated/0/Android/obb", false)
+        })
+        root.addView(action("Inspect private app data /data/user/0 (root)") {
+            runRootScan("/data/user/0", true)
+        })
+        root.addView(action("Inspect installed APK area /data/app (root)") {
+            runRootScan("/data/app", false)
+        })
+        root.addView(action("Cancel root scan") {
+            rootScanCancelled.set(true)
+            status.text = "Root scan cancellation requested…"
         })
         root.addView(action("Grant directory access (SAF)") { treePicker.launch(null) })
         root.addView(action("Grant MediaStore access") {
@@ -121,6 +144,53 @@ class SystemAccessActivity : ComponentActivity() {
         refresh()
     }
 
+    private fun checkRoot() {
+        status.text = "Waiting for superuser authorization…"
+        Thread({
+            val capability = RootAccessManager().inspect()
+            runOnUiThread {
+                status.text = if (capability.available) {
+                    "ROOT AVAILABLE · UID ${capability.uid}\n${capability.detail}"
+                } else {
+                    "ROOT NOT AVAILABLE\n${capability.detail}\n\nDroidConvert will continue using SAF, All Files Access and Shizuku where available."
+                }
+            }
+        }, "droidconvert-root-check").start()
+    }
+
+    private fun runRootScan(path: String, requirePrivateDataConsent: Boolean) {
+        val start = {
+            rootScanCancelled.set(false)
+            status.text = "Requesting root permission and scanning $path…"
+            Thread({
+                val report = runCatching {
+                    RootAccessManager().scan(path, maxEntries = 250_000, cancelled = { rootScanCancelled.get() }) { }
+                }
+                runOnUiThread {
+                    report.fold(
+                        { result ->
+                            status.text = "ROOT SCAN · ${result.rootPath}\nEntries: ${result.entries}\n${result.detail}"
+                            content.removeAllViews()
+                            content.addView(TextView(this).apply {
+                                text = result.samples.joinToString("\n").ifBlank { "No entries returned." }
+                                textSize = 11f; setPadding(0, 12, 0, 12)
+                            }, ViewGroup.LayoutParams(-1, -2))
+                        },
+                        { error -> status.text = "Root scan failed: ${error.message}" }
+                    )
+                }
+            }, "droidconvert-root-scan").start()
+        }
+        if (requirePrivateDataConsent) {
+            AlertDialog.Builder(this)
+                .setTitle("Sensitive application data")
+                .setMessage("This directory contains private files belonging to installed apps. It may include databases, session tokens, messages, account data and other sensitive information. Scan only data you own or are authorized to inspect. Continue?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Continue") { _, _ -> start() }
+                .show()
+        } else start()
+    }
+
     private fun action(label: String, click: () -> Unit) = Button(this).apply {
         text = label; isAllCaps = false; setOnClickListener { click() }
     }
@@ -150,9 +220,9 @@ class SystemAccessActivity : ComponentActivity() {
         status.text = grant?.let { "Persisted SAF directory: ${it.uri}\nRead: ${it.read} · Write: ${it.write}" } ?: "No persisted SAF directory grant."
     }
 
-
     override fun onDestroy() {
         scanCancelled.set(true)
+        rootScanCancelled.set(true)
         shizukuClient.clearStateListener()
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         super.onDestroy()
