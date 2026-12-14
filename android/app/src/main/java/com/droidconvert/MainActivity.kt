@@ -185,11 +185,12 @@ class MainActivity : ComponentActivity() {
                     splitApkPaths = staged.drop(1).map(File::getAbsolutePath)
                 )
                 val analysis = InstalledSplitAnalyzer.analyze(stagedItem, this)
+                val buildPlan = SmartBuildEngine.planInstalled(stagedItem, analysis)
+                require(buildPlan.route == SmartBuildRoute.COMPLETE_SPLIT_PACKAGE) {
+                    "${buildPlan.title}\n${buildPlan.explanation}\n\n${analysis.toUserReport()}"
+                }
                 require(analysis.components.size == staged.size) {
                     analysis.toUserReport() + "\n\nExport stopped: not every installed component could be inspected."
-                }
-                require(analysis.missingComponents.isEmpty()) {
-                    analysis.toUserReport() + "\n\nExport stopped: component integrity or package metadata checks failed."
                 }
                 val receipt = CompleteSplitPackageExporter.export(
                     item, staged, uri, contentResolver, control
@@ -388,8 +389,11 @@ class MainActivity : ComponentActivity() {
                         .setItems(arrayOf("Build standalone APK · check feasibility", "Export complete split package (.apks)")) { _, choice ->
                             if (choice == 0) {
                                 worker.execute {
-                                    val report = runCatching { UniversalApkReconstructionEngine.inspectInstalled(item, this).toUserReport() }
-                                        .getOrElse { "Build analysis failed: ${it.message ?: "unknown error"}" }
+                                    val report = runCatching {
+                                        val analysis = UniversalApkReconstructionEngine.inspectInstalled(item, this)
+                                        val plan = SmartBuildEngine.planInstalled(item, analysis)
+                                        "Smart Build decision: ${plan.title}\nRoute: ${plan.route}\nComponents inspected: ${plan.componentCount}\n\n${plan.explanation}\n\n${analysis.toUserReport()}"
+                                    }.getOrElse { "Build analysis failed: ${it.message ?: "unknown error"}" }
                                     runOnUiThread { message("Standalone APK build assessment", report) }
                                 }
                             } else {
