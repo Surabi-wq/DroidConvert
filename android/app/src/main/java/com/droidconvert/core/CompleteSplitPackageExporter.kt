@@ -44,6 +44,12 @@ object CompleteSplitPackageExporter {
         require(item.splitApkNames.size == item.splitApkPaths.size) {
             "Android did not provide a complete split-name mapping. Refusing to create an incomplete package."
         }
+        val archivePaths = listOf("base.apk") + item.splitApkNames.map { splitName ->
+            "splits/${splitSessionFileName(splitName)}"
+        }
+        require(archivePaths.toSet().size == archivePaths.size) {
+            "Two split names map to the same safe archive filename. Refusing to create an ambiguous package."
+        }
         sourceFiles.forEachIndexed { index, file ->
             ApkSourceValidator.validate(file, requireManifest = true)
             require(file.isFile && file.canRead()) { "APK component is unreadable: ${file.name}" }
