@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies DroidConvert 0.8.1 APK export, split reconstruction fixture, unit tests, APK signing and emulator launch.
+# CI verifies DroidConvert 0.8.2 experimental single and split APK reconstruction, split reconstruction fixture, unit tests, APK signing and emulator launch.
 
 on:
   push:
