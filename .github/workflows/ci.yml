@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies DroidConvert 0.6.2 APK-only export, including split reconstruction, unit tests, APK signing and emulator launch smoke test.
+# CI verifies DroidConvert 0.6.3 APK-only export, unit tests, APK signing and emulator launch/reconstruction smoke tests.
 
 on:
   push:
@@ -124,31 +124,51 @@ jobs:
           mkdir -p artifacts/android
           cp "$APK" artifacts/android/DroidConvert.apk
           test -s artifacts/android/DroidConvert.apk
-
       - uses: actions/upload-artifact@v4
         with:
           name: DroidConvert-Android
           path: artifacts/android/DroidConvert.apk
           if-no-files-found: error
 
-      - name: Install and launch DroidConvert on Android API 30 emulator
-        timeout-minutes: 20
+      - name: Install and launch DroidConvert on Android API 35 emulator
+        timeout-minutes: 25
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 35
+          target: google_apis
           arch: x86_64
           profile: pixel_2
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
+          emulator-boot-timeout: 900
           disable-animations: true
           script: |
+            adb wait-for-device
+            for attempt in $(seq 1 90); do
+              BOOT="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
+              API="$(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\\r' || true)"
+              PM_READY="$(adb shell pm list packages --user 0 2>/dev/null | head -n 1 | tr -d '\\r' || true)"
+              if [ "$BOOT" = "1" ] && [ "$API" = "35" ] && [ -n "$PM_READY" ]; then
+                break
+              fi
+              sleep 2
+            done
+            test "$(adb shell getprop sys.boot_completed | tr -d '\\r')" = "1"
+            test "$(adb shell getprop ro.build.version.sdk | tr -d '\\r')" = "35"
+            test -n "$(adb shell pm list packages --user 0 | head -n 1)"
+            adb install -r artifacts/android/DroidConvert.apk
+            adb shell monkey -p com.droidconvert 1
+            sleep 3
+            test -n "$(adb shell pidof com.droidconvert | tr -d '\\r')"
             curl -fsSL -o /tmp/bundletool.jar https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar
             keytool -genkeypair -keystore /tmp/fixture.keystore -storepass fixturepass -keypass fixturepass -alias fixture -dname "CN=DroidConvert Split Fixture" -keyalg RSA -keysize 2048 -validity 10000
-            printf '%s\n' '{"supportedAbis":["x86_64"],"supportedLocales":["fr-FR"],"screenDensity":420,"sdkVersion":30}' > /tmp/fixture-device.json
+            printf '%s\\n' '{"supportedAbis":["x86_64"],"supportedLocales":["fr-FR"],"screenDensity":420,"sdkVersion":35}' > /tmp/fixture-device.json
             java -jar /tmp/bundletool.jar build-apks --bundle=android/split-fixture/build/outputs/bundle/release/split-fixture-release.aab --output=/tmp/split-fixture.apks --mode=default --device-spec=/tmp/fixture-device.json --ks=/tmp/fixture.keystore --ks-key-alias=fixture --ks-pass=pass:fixturepass --key-pass=pass:fixturepass --overwrite
             java -jar /tmp/bundletool.jar extract-apks --apks=/tmp/split-fixture.apks --output-dir=/tmp/split-fixture-apks --device-spec=/tmp/fixture-device.json
-            find /tmp/split-fixture-apks -type f -name '*.apk' -printf '%f\n'
-            # Each runner command is isolated in its own shell; avoid variables shared across lines.
+            find /tmp/split-fixture-apks -type f -name '*.apk' -printf '%f\\n'
             test "$(find /tmp/split-fixture-apks -type f -name '*.apk' | wc -l)" -gt 1
             find /tmp/split-fixture-apks -type f -name '*.apk' -print0 | sort -z | xargs -0 adb install-multiple -r
             test "$(adb shell pm path com.droidconvert.splitfixture | wc -l)" -gt 1
