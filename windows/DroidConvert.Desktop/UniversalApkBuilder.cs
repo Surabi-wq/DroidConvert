@@ -32,7 +32,10 @@ internal static class UniversalApkBuilder
                 await destination.FlushAsync(cancellationToken);
             }
 
-            ValidateApkContainer(temporary);
+            var structureReport = ValidateApkContainer(temporary);
+            progress?.Report(structureReport);
+            var metadataReport = await ReadAndroidPackageMetadataAsync(temporary, cancellationToken);
+            progress?.Report(metadataReport);
             await VerifyApkSignatureAsync(temporary, cancellationToken, progress);
             cancellationToken.ThrowIfCancellationRequested();
             if (File.Exists(output)) File.Delete(output);
@@ -214,7 +217,10 @@ internal static class UniversalApkBuilder
                 await destination.FlushAsync(cancellationToken);
             }
 
-            ValidateApkContainer(extractedPath);
+            var structureReport = ValidateApkContainer(extractedPath);
+            progress?.Report(structureReport);
+            var metadataReport = await ReadAndroidPackageMetadataAsync(extractedPath, cancellationToken);
+            progress?.Report(metadataReport);
             await VerifyApkSignatureAsync(extractedPath, cancellationToken, progress);
 
             cancellationToken.ThrowIfCancellationRequested();
