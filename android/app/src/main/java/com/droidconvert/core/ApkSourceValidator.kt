@@ -1,6 +1,7 @@
 package com.droidconvert.core
 
 import java.io.File
+import java.util.zip.CRC32
 import java.util.zip.ZipFile
 
 data class ApkValidationReceipt(
@@ -47,6 +48,7 @@ object ApkSourceValidator {
                 }
 
                 var entryBytes = 0L
+                val entryCrc = CRC32()
                 zip.getInputStream(entry).use { input ->
                     while (true) {
                         val read = input.read(buffer)
@@ -54,10 +56,14 @@ object ApkSourceValidator {
                         require(read > 0)
                         entryBytes += read
                         verifiedBytes += read
+                        entryCrc.update(buffer, 0, read)
                     }
                 }
                 require(entry.size < 0L || entryBytes == entry.size) {
                     "APK ZIP entry size mismatch: ${entry.name}"
+                }
+                require(entry.crc < 0L || entryCrc.value == entry.crc) {
+                    "APK ZIP entry CRC mismatch: ${entry.name}"
                 }
             }
             require(count > 0) { "APK contains no file entries: ${file.name}" }
