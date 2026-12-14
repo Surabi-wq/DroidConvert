@@ -78,8 +78,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     try {
+                        val portability = ApkPortabilityAnalyzer.analyze(source, this, item)
                         val result = ApkExporter.export(source, uri, contentResolver, control)
-                        "Original standalone APK exported · ${formatBytes(result.bytes)} · SHA-256 verified · original signature preserved."
+                        "Original standalone APK exported without changing publisher-signed bytes · ${formatBytes(result.bytes)} · SHA-256 verified · signer SHA-256 ${portability.signerSha256}.\n\nCross-device compatibility audit:\n${portability.toUserReport()}"
                     } finally {
                         temporaryCopy?.delete()
                     }
@@ -119,8 +120,9 @@ class MainActivity : ComponentActivity() {
                     val rebuilt = AntiSplitReconstructionEngine.build(
                         item, staged, this, File(tempDir, "build"), control
                     )
+                    val portability = ApkPortabilityAnalyzer.analyze(rebuilt.output, this, item)
                     val exported = ApkExporter.export(rebuilt.output, uri, contentResolver, control)
-                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.dexClassCount} DEX classes · ${rebuilt.dexMethodCount} methods · ${rebuilt.dexFieldCount} fields · ${rebuilt.crossComponentDependencyCount} cross-split class links · ${rebuilt.unresolvedPackageTypeReferences} unresolved in-package references recorded · ${if (rebuilt.unresolvedPackageTypeReferences > 0) "optional/on-demand code references may affect features not installed on this device" else "no unresolved in-package references found"} · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}."
+                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.dexClassCount} DEX classes · ${rebuilt.dexMethodCount} methods · ${rebuilt.dexFieldCount} fields · ${rebuilt.crossComponentDependencyCount} cross-split class links · ${rebuilt.unresolvedPackageTypeReferences} unresolved in-package references recorded · ${if (rebuilt.unresolvedPackageTypeReferences > 0) "optional/on-demand code references may affect features not installed on this device" else "no unresolved in-package references found"} · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}.\n\nCross-device compatibility audit:\n${portability.toUserReport()}"
                 }
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {
