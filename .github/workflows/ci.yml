@@ -1,4 +1,5 @@
 name: DroidConvert CI
+# CI also verifies the latest System Access Center and Shizuku integration.
 
 on:
   push:
