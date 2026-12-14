@@ -1,0 +1,160 @@
+package com.droidconvert.core
+
+import android.content.ContentResolver
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+data class SplitPackageExportReceipt(
+    val bytes: Long,
+    val sha256: String,
+    val componentCount: Int,
+    val componentBytes: Long,
+    val packageName: String,
+    val versionCode: Long
+)
+
+/**
+ * Creates DroidConvert's installable split-package container.
+ *
+ * The archive is intentionally not presented as a universal APK. It contains every
+ * PackageManager-reported installed APK component, byte-for-byte, plus a manifest
+ * with component sizes and SHA-256 digests. ApkPackageInstaller validates this manifest
+ * and stages every component in one PackageInstaller session.
+ */
+object CompleteSplitPackageExporter {
+    private const val MANIFEST_ENTRY = "droidconvert-manifest.json"
+    private const val BUFFER_SIZE = 64 * 1024
+
+    fun export(
+        item: InstalledPackage,
+        sourceFiles: List<File>,
+        destination: Uri,
+        resolver: ContentResolver,
+        control: ExportControl = ExportControl()
+    ): SplitPackageExportReceipt {
+        require(item.isSplitPackage) { "This package has no split components; export its original APK instead." }
+        require(sourceFiles.size == item.allApkPaths.size) {
+            "The source file count does not match the PackageManager component inventory."
+        }
+        require(item.splitApkNames.size == item.splitApkPaths.size) {
+            "Android did not provide a complete split-name mapping. Refusing to create an incomplete package."
+        }
+        sourceFiles.forEachIndexed { index, file ->
+            ApkSourceValidator.validate(file, requireManifest = true)
+            require(file.isFile && file.canRead()) { "APK component is unreadable: ${file.name}" }
+            if (index == 0) require(file.length() > 0L) { "Base APK is empty." }
+        }
+
+        val entries = mutableListOf<JSONObject>()
+        val archiveDigest = MessageDigest.getInstance("SHA-256")
+        var archiveBytes = 0L
+        var componentBytes = 0L
+        val total = sourceFiles.sumOf { it.length() }
+
+        resolver.openOutputStream(destination, "w")?.use { raw ->
+            val digesting = java.security.DigestOutputStream(raw, archiveDigest)
+            val counting = CountingOutputStream(digesting)
+            ZipOutputStream(counting.buffered()).use { zip ->
+                sourceFiles.forEachIndexed { index, source ->
+                    control.checkCancelled()
+                    val beforeLength = source.length()
+                    val beforeModified = source.lastModified()
+                    val splitName = if (index == 0) "base" else item.splitApkNames[index - 1]
+                    val sessionFileName = if (index == 0) "base.apk" else splitSessionFileName(splitName)
+                    val archivePath = if (index == 0) "base.apk" else "splits/$sessionFileName"
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var copied = 0L
+                    zip.putNextEntry(ZipEntry(archivePath))
+                    source.inputStream().buffered().use { input ->
+                        val buffer = ByteArray(BUFFER_SIZE)
+                        while (true) {
+                            control.checkCancelled()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            zip.write(buffer, 0, count)
+                            digest.update(buffer, 0, count)
+                            copied += count
+                            componentBytes += count
+                            control.report(componentBytes, total, "Packaging $splitName")
+                        }
+                    }
+                    zip.closeEntry()
+                    require(copied == beforeLength && source.length() == beforeLength && source.lastModified() == beforeModified) {
+                        "Source component changed while exporting: ${source.name}"
+                    }
+                    entries += JSONObject().apply {
+                        put("path", archivePath)
+                        put("splitName", splitName)
+                        put("size", copied)
+                        put("sha256", digest.digest().toHex())
+                    }
+                }
+
+                val manifest = JSONObject().apply {
+                    put("format", "droidconvert-apks-v1")
+                    put("packageName", item.packageName)
+                    put("versionName", item.versionName ?: JSONObject.NULL)
+                    put("versionCode", item.versionCode)
+                    put("createdAt", System.currentTimeMillis())
+                    put("components", JSONArray(entries))
+                }
+                zip.putNextEntry(ZipEntry(MANIFEST_ENTRY))
+                zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                zip.finish()
+                zip.flush()
+                archiveBytes = counting.count
+            }
+        } ?: error("Unable to open selected split-package destination.")
+
+        control.report(archiveBytes, archiveBytes, "Verifying complete split package")
+        val expectedHash = archiveDigest.digest().toHex()
+        val readBackDigest = MessageDigest.getInstance("SHA-256")
+        var readBackBytes = 0L
+        resolver.openInputStream(destination)?.use { input ->
+            val buffer = ByteArray(BUFFER_SIZE)
+            while (true) {
+                control.checkCancelled()
+                val count = input.read(buffer)
+                if (count < 0) break
+                readBackDigest.update(buffer, 0, count)
+                readBackBytes += count
+            }
+        } ?: error("Unable to read back the exported split package.")
+        val actualHash = readBackDigest.digest().toHex()
+        require(readBackBytes == archiveBytes && actualHash == expectedHash) {
+            "Split-package archive read-back verification failed."
+        }
+        return SplitPackageExportReceipt(
+            archiveBytes, actualHash, sourceFiles.size, componentBytes,
+            item.packageName, item.versionCode
+        )
+    }
+
+    private fun splitSessionFileName(splitName: String): String {
+        val safe = splitName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('.', '_', '-')
+            .ifBlank { "unnamed" }
+        return "split_$safe.apk"
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private class CountingOutputStream(output: java.io.OutputStream) : java.io.FilterOutputStream(output) {
+        var count: Long = 0L
+            private set
+        override fun write(value: Int) {
+            out.write(value)
+            count++
+        }
+        override fun write(buffer: ByteArray, offset: Int, length: Int) {
+            out.write(buffer, offset, length)
+            count += length
+        }
+    }
+}
