@@ -180,12 +180,20 @@ object AntiSplitReconstructionEngine {
         val manifest = module.androidManifest
         val root = manifest.manifestElement ?: error("Merged manifest root is missing.")
 
-        root.removeAttributesWithName("split")
-        root.removeAttributesWithName("splitTypes")
-        root.removeAttributesWithName("requiredSplitTypes")
+        // Remove split-only manifest attributes from the fused standalone package.
+        listOf(
+            "split", "splitTypes", "requiredSplitTypes", "configForSplit",
+            "isFeatureSplit", "isSplitRequired"
+        ).forEach(root::removeAttributesWithName)
         root.removeAttributesWithId(0x0101064e) // android:requiredSplitTypes
         root.removeAttributesWithId(0x0101064f) // android:splitTypes
         root.removeAttributesWithId(0x01010591) // android:isSplitRequired
+
+        // A standalone APK cannot retain dependencies on separately installed feature splits.
+        val obsoleteUsesSplit = mutableListOf<com.reandroid.arsc.chunk.xml.ResXmlElement>()
+        val usesSplitIterator = manifest.getElements("uses-split")
+        while (usesSplitIterator.hasNext()) obsoleteUsesSplit += usesSplitIterator.next()
+        obsoleteUsesSplit.forEach(manifest::remove)
 
         val application = manifest.applicationElement
         if (application != null) {
@@ -197,12 +205,11 @@ object AntiSplitReconstructionEngine {
             while (iterator.hasNext()) {
                 val element = iterator.next()
                 val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.valueAsString
-                val fusedBaseMarker = name == "com.android.dynamic.apk.fused.modules" &&
-                    element.searchAttributeByResourceId(ANDROID_VALUE_ID)?.valueAsString == "base"
+                val dynamicFeatureMarker = name == "com.android.dynamic.apk.fused.modules"
                 if (name == "com.android.vending.splits") {
                     removeSplitResourceEntries(element, module)
                     remove += element
-                } else if (name in SPLIT_METADATA_NAMES || fusedBaseMarker) {
+                } else if (name in SPLIT_METADATA_NAMES || dynamicFeatureMarker) {
                     // Remove only the known Play split-delivery and stamp markers.
                     // Other com.android.vending metadata (for example billing
                     // integration metadata) must remain intact.
@@ -212,6 +219,36 @@ object AntiSplitReconstructionEngine {
             remove.forEach { application.remove(it) }
         }
         manifest.refresh()
+        validateStandaloneManifest(module)
+    }
+
+    /** Ensure no known split-only declarations survive the standalone manifest merge. */
+    private fun validateStandaloneManifest(module: ApkModule) {
+        val manifest = module.androidManifest
+        val root = manifest.manifestElement ?: error("Standalone manifest root is missing.")
+        val forbiddenAttributes = listOf(
+            "split", "splitTypes", "requiredSplitTypes", "configForSplit",
+            "isFeatureSplit", "isSplitRequired"
+        )
+        val remainingAttributes = forbiddenAttributes.filter { root.getAttribute(it) != null }
+        require(remainingAttributes.isEmpty()) {
+            "Standalone manifest still contains split-only attributes: ${remainingAttributes.joinToString()}."
+        }
+        val usesSplit = manifest.getElements("uses-split")
+        require(!usesSplit.hasNext()) {
+            "Standalone manifest still declares a dependency on an external split module."
+        }
+        val application = manifest.applicationElement
+        if (application != null) {
+            val metadata = application.getElements("meta-data")
+            while (metadata.hasNext()) {
+                val element = metadata.next()
+                val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.valueAsString
+                require(name !in SPLIT_METADATA_NAMES && name != "com.android.dynamic.apk.fused.modules") {
+                    "Standalone manifest still contains split-delivery metadata: $name."
+                }
+            }
+        }
     }
 
     /**
