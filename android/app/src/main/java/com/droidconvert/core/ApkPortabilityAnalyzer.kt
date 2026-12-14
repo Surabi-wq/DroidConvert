@@ -56,7 +56,7 @@ data class ApkPortabilityReport(
 object ApkPortabilityAnalyzer {
     @Suppress("DEPRECATION")
     fun analyze(file: File, context: Context, installed: InstalledPackage): ApkPortabilityReport {
-        val structural = ApkSourceValidator.validate(file, requireManifest = true)
+        ApkSourceValidator.validate(file, requireManifest = true)
         val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_CONFIGURATIONS or
             if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val parsed = context.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
@@ -137,9 +137,6 @@ object ApkPortabilityAnalyzer {
         }
         if (signaturePermissions.isNotEmpty()) {
             warnings += "The APK requests signature-protected platform permissions: ${signaturePermissions.joinToString()}. Other devices will not grant these to an APK signed with a different certificate."
-        }
-        if (!installed.sharedLibraryFiles.isNullOrEmpty()) {
-            warnings += "The installed app reports shared-library dependencies. Those libraries may not exist on another manufacturer's device."
         }
         val dexReport = DexDependencyAnalyzer.analyze(listOf(file), installed.packageName)
         require(dexReport.warnings.isEmpty()) {
