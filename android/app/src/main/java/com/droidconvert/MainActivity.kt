@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
     private val savePackage = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { uri ->
         val item = selected
         if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
-        exportSelectedPackage(uri, item, pendingOutputName, splitArchive = false)
+        exportSelectedPackage(uri, item, pendingOutputName)
     }
 
     private val importSplitPackage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -67,12 +67,6 @@ class MainActivity : ComponentActivity() {
         pendingUniversalSource = null
         if (destination == null || source == null) { busy(false, "Universal APK extraction cancelled"); return@registerForActivityResult }
         runUniversalApkExtraction(source, destination)
-    }
-
-    private val saveSplitPackage = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        val item = selected
-        if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
-        exportSelectedPackage(uri, item, pendingOutputName, splitArchive = true)
     }
 
     private fun runUniversalApkExtraction(source: android.net.Uri, destination: android.net.Uri) {
@@ -328,11 +322,6 @@ class MainActivity : ComponentActivity() {
     private fun visiblePackages(): List<InstalledPackage> = apps.filter {
         (it.label.contains(query, true) || it.packageName.contains(query, true)) &&
             (packageFilter == "All" || (packageFilter == "Split APK" && it.isSplitPackage) || (packageFilter == "Single APK" && !it.isSplitPackage))
-    }
-
-    private fun updateBatchSelectionUi() {
-        page.findViewWithTag<TextView>("batch_count")?.text = "${selectedPackageNames.size} applications selected"
-        page.findViewWithTag<Button>("batch_export_button")?.text = "Export selected (${selectedPackageNames.size})"
     }
 
     private fun showDetails(item: InstalledPackage) {
