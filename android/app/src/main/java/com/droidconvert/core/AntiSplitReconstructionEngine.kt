@@ -43,9 +43,9 @@ object AntiSplitReconstructionEngine {
 
     fun build(item: InstalledPackage, componentFiles: List<File>, context: Context,
               workspace: File, control: ExportControl = ExportControl()): ReconstructionReceipt {
-        require(item.isSplitPackage) { "Reconstruction is only needed for split installations." }
+        require(componentFiles.isNotEmpty()) { "At least one APK source component is required." }
         require(item.splitApkNames.size == item.splitApkPaths.size) { "Split names and paths are not mapped one-to-one." }
-        require(componentFiles.size == item.allApkPaths.size) { "The complete installed component set was not staged." }
+        require(componentFiles.size == item.allApkPaths.size) { "The complete installed APK source set was not staged." }
         require(componentFiles.all { it.isFile && it.canRead() }) { "One or more APK components are unavailable." }
         require(workspace.exists() || workspace.mkdirs()) { "Cannot create reconstruction workspace." }
 
@@ -120,7 +120,7 @@ object AntiSplitReconstructionEngine {
                 val expectedVersion = item.versionCode and 0xffffffffL
                 require(moduleVersion == expectedVersion) { "Module version mismatch: ${module.moduleName}." }
             }
-            control.report(0, 1, "Merging binary resources, manifests, DEX and native files")
+            control.report(0, 1, if (componentFiles.size == 1) "Rebuilding standalone APK resources, manifest, DEX and native files" else "Merging binary resources, manifests, DEX and native files")
             val merged = bundle.mergeModules(true)
             try {
                 sanitizeMergedManifest(merged)
