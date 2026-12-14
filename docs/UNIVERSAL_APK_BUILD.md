@@ -1,30 +1,35 @@
 # Universal APK build and export
 
-## Desired output
+## Output contract
 
-A universal APK is one standalone .apk file. After it is created and transferred to another Android device, the recipient can open it and use Android's normal package installer. DroidConvert and an APK-set installer are not required on the recipient device.
+A successful operation writes exactly one standalone `.apk` file. The file must contain an Android binary manifest and DEX bytecode and must pass Android SDK `apksigner verify`. The output is not an `.apks` container renamed to `.apk`.
 
-This is different from .apks, which is a container for one or more APK components and is not itself a standalone installable APK.
+## Supported source inputs
 
-## Supported, reproducible route
+DroidConvert supports two lossless routes:
 
-DroidConvert's Windows companion can generate one universal .apk from the original Android App Bundle (.aab) using Google's official bundletool.
+1. **Original Android App Bundle (`.aab`)** — the official bundletool builds in `--mode=universal`. This is the supported route for generating a universal APK that combines modules and configuration resources according to the publisher's bundle metadata and module fusion declarations.
+2. **Existing `universal.apk` in an APK Set (`.apks`)** — DroidConvert extracts that exact APK payload without repacking it, then validates its structure and signature.
 
-Requirements:
-- The original publisher/build pipeline .aab file.
-- Java runtime available as java on PATH.
-- The official bundletool-all.jar downloaded from https://github.com/google/bundletool/releases.
+A device-targeted `.apks` archive containing only `base.apk` and configuration/feature splits is not a valid universal-APK source. Installed split APK files do not preserve all original AAB metadata, module build inputs, resource-merging instructions, or feature-fusion declarations. DroidConvert therefore refuses to concatenate, rename, ZIP-repack, or otherwise guess how to merge those files. Obtain the original publisher/build `.aab` or a publisher-provided universal APK.
 
-In DroidConvert for Windows:
-1. Select the original .aab.
+## Windows requirements
+
+- Original publisher/build `.aab` (unless the APK Set already contains `universal.apk`).
+- Java runtime available as `java` on PATH.
+- Official `bundletool-all.jar`: https://github.com/google/bundletool/releases
+- Android SDK Build-Tools installed, including `lib/apksigner.jar`.
+- `ANDROID_SDK_ROOT` or `ANDROID_HOME` set to the Android SDK directory.
+
+## Build workflow
+
+1. Select the original `.aab`.
 2. Choose **Build Universal APK**.
 3. Select the official bundletool JAR.
-4. Choose the output .apk filename.
+4. Choose the output filename ending in `.apk`.
 5. Review the signing notice and run the build.
 
-From an existing .apks file, the feature extracts universal.apk only if that exact root-level entry already exists. If the archive contains only device-targeted split components, the operation stops and asks for the original .aab. The independent Droid APKS Inspector also supports --extract-universal output.apk for this exact pre-existing universal payload.
-
-The workflow invokes:
+The build invokes:
 
 ```sh
 java -jar bundletool-all.jar build-apks \
@@ -34,18 +39,34 @@ java -jar bundletool-all.jar build-apks \
   --overwrite
 ```
 
-DroidConvert extracts universal.apk, checks for AndroidManifest.xml and DEX bytecode, then moves the validated file to the selected .apk destination. Temporary files are removed after success, failure, or cancellation.
+DroidConvert extracts the root `universal.apk` from bundletool's output, validates `AndroidManifest.xml` and DEX bytecode, and runs:
 
-## Signing and device compatibility
+```sh
+java -jar <android-sdk>/build-tools/<version>/lib/apksigner.jar \
+  verify --verbose --print-certs universal.apk
+```
 
-The current UI does not collect a publisher keystore. When no keystore is provided, bundletool uses its default debug signing key. The result is a genuine signed APK suitable for a fresh installation on another compatible Android device. It is not signed with the original Google Play App Signing key and therefore cannot update the Play-installed copy with the same package identity. Android may also reject installation because of minimum SDK, ABI, device feature, package conflict or policy constraints. A universal build can be larger than a device-targeted split set.
+The final file is published only if structural validation and cryptographic signature verification both pass. If apksigner is unavailable or rejects the APK, no successful output is reported and the temporary file is removed. An existing `universal.apk` extracted from an APK Set undergoes the same checks.
 
-## Why installed split APKs cannot simply be merged
+## Signing, metadata and compatibility
 
-A Play-installed split set is an output of the publisher's build pipeline, not a reversible copy of the original AAB. Splits may contain configuration-targeted resources, ABI-specific native libraries, feature modules and module dependency metadata. The installed files do not necessarily retain all build inputs or metadata needed to reconstruct a publisher-equivalent universal package.
+Without a publisher keystore, bundletool uses its default debug signing key. This creates a signed APK for fresh installation on a compatible device; it is not signed with the original Google Play App Signing key and cannot update the Play-installed app as the same signer. The user may need to uninstall the Play version first, which can remove app data. DroidConvert does not bypass Android's package installer or signature enforcement.
 
-Therefore DroidConvert does not claim that concatenating, renaming, or repacking .apk/.apks components produces a universal APK. If only installed split files are available, use the split-aware .apks export to preserve those components, or obtain the original .aab/a genuine universal release artifact from the publisher. A universal APK generated from an AAB includes feature modules configured for fusing into the universal APK by their manifests.
+The bundletool universal build preserves package identity and version metadata from the source bundle and includes modules eligible for universal fusion. ABI-specific native libraries and configuration resources are included according to bundletool's universal mode. Universal APKs can be larger than device-targeted split sets. Apps with modules that cannot be fused, device-specific hardware requirements, unsupported native ABI requirements, minimum-SDK constraints, or server-side licensing restrictions may still fail on a target device.
 
-## Verification scope
+## Installed split APK limitation
 
-The builder validates AAB structure before invoking bundletool and validates the resulting APK container for AndroidManifest.xml and DEX bytecode before publishing it. This structural validation is not a cryptographic certificate trust check, malware scan, or proof of runtime compatibility on every device. A real installation test on representative Android devices remains necessary.
+A Google Play installation may consist of a base APK plus ABI, density, language, and feature splits. DroidConvert's Android extractor inventories and exports all Android-reported split components into a complete `.apks` set and can submit that set together through Android PackageInstaller. That preserves the installed set for compatible-device installation, but it does **not** create one standalone universal APK.
+
+There is no generally reliable Android SDK Build Tools command that reverses arbitrary installed split APKs into the original AAB or a universal APK. AAB-to-universal conversion requires the original AAB or a prebuilt universal payload. When only installed splits are available, DroidConvert must report that limitation rather than silently omit components or create an invalid APK.
+
+## Validation and test status
+
+Automated checks performed by this builder:
+- APK ZIP container opens successfully.
+- Binary `AndroidManifest.xml` exists.
+- At least one DEX file exists.
+- Android SDK `apksigner verify --verbose --print-certs` succeeds.
+- Temporary output is removed if validation fails.
+
+These checks do not prove runtime behavior on every Android device. APK Analyzer inspection, ADB installation, and app-launch testing require a representative Android SDK/device test environment and have not been represented as completed merely because a build succeeded.
