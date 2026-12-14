@@ -118,7 +118,7 @@ object InstalledComponentInventoryEngine {
                     validationStatus = "NOT_CHECKED",
                     diagnostic = "A split name was reported without a matching splitSourceDirs path."
                 )
-                findings += "$splitName: PackageManager reported the name but did not expose a source path."
+                findings += "$splitName: PackageManager reported the name without a matching splitSourceDirs path."
             }
         }
 
