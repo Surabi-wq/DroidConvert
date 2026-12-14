@@ -1,0 +1,84 @@
+package com.droidconvert
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import com.droidconvert.core.PermissionCapabilityAnalyzer
+import com.droidconvert.core.SystemWideFileAccessManager
+import rikka.shizuku.Shizuku
+
+class SystemAccessActivity : ComponentActivity() {
+    private val treePicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) runCatching {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            SystemWideFileAccessManager(this).takeTreeGrant(uri, flags)
+        }.onSuccess { refresh() }.onFailure { status.text = "SAF grant failed: ${it.message}" }
+    }
+    private val requestCode = 7301
+    private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, _ -> if (code == requestCode) refresh() }
+    private lateinit var status: TextView
+    private lateinit var content: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Shizuku.addRequestPermissionResultListener(permissionListener)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 20, 24, 24) }
+        root.addView(TextView(this).apply { text = "System Access Center"; textSize = 23f })
+        root.addView(TextView(this).apply {
+            text = "Live capability checks. Access remains limited by Android, provider grants, SELinux and the active Shizuku identity."
+            textSize = 13f; setPadding(0, 8, 0, 12)
+        })
+        root.addView(action("Grant directory access (SAF)") { treePicker.launch(null) })
+        root.addView(action("Manage all files access") {
+            val intent = SystemWideFileAccessManager(this).allFilesAccessSettingsIntent()
+            if (intent != null) runCatching { startActivity(intent) } else status.text = "Not available on this Android version."
+        })
+        root.addView(action("Request Shizuku permission") {
+            runCatching {
+                if (Shizuku.pingBinder()) {
+                    if (Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        status.text = "Shizuku permission is already granted."
+                    else Shizuku.requestPermission(requestCode)
+                } else status.text = "Shizuku binder is not connected. Start it using its supported ADB or root setup."
+            }.onFailure { status.text = "Shizuku unavailable: ${it.message}" }
+        })
+        root.addView(action("Recheck capabilities") { refresh() })
+        status = TextView(this).apply { textSize = 12f; setPadding(0, 12, 0, 8) }
+        root.addView(status)
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(action("Close") { finish() })
+        setContentView(root)
+        refresh()
+    }
+
+    private fun action(label: String, click: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; setOnClickListener { click() }
+    }
+
+    private fun refresh() {
+        content.removeAllViews()
+        val statuses = runCatching { PermissionCapabilityAnalyzer(this).inspect() }.getOrElse {
+            status.text = "Capability inspection failed: ${it.message}"; emptyList()
+        }
+        statuses.forEach { item ->
+            content.addView(TextView(this).apply {
+                text = (if (item.available) "● AVAILABLE" else "○ LIMITED / DENIED") + "\n${item.name}\n${item.detail}"
+                textSize = 13f; setPadding(0, 10, 0, 10)
+            }, ViewGroup.LayoutParams(-1, -2))
+        }
+        val grant = SystemWideFileAccessManager(this).savedTreeGrant()
+        status.text = grant?.let { "Persisted SAF directory: ${it.uri}\nRead: ${it.read} · Write: ${it.write}" } ?: "No persisted SAF directory grant."
+    }
+
+    override fun onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(permissionListener)
+        super.onDestroy()
+    }
+}
