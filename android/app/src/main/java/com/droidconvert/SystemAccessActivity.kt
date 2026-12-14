@@ -17,6 +17,7 @@ import com.droidconvert.core.SystemWideFileAccessManager
 import com.droidconvert.core.ShizukuFileAccessClient
 import com.droidconvert.core.ShizukuFileAccessSession
 import rikka.shizuku.Shizuku
+import java.util.concurrent.atomic.AtomicBoolean
 
 class SystemAccessActivity : ComponentActivity() {
     private val treePicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -31,6 +32,7 @@ class SystemAccessActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var shizukuClient: ShizukuFileAccessClient
     private lateinit var content: LinearLayout
+    private val scanCancelled = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +53,37 @@ class SystemAccessActivity : ComponentActivity() {
             }
             mediaPermissionRequest.launch(permissions)
         })
+        root.addView(action("Scan selected SAF directory recursively") {
+            val grant = SystemWideFileAccessManager(applicationContext).savedTreeGrant()
+            if (grant == null || !grant.read) {
+                status.text = "Select a directory and grant read access before scanning."
+            } else {
+                scanCancelled.set(false)
+                status.text = "SAF scan started…"
+                Thread({
+                    val samples = mutableListOf<String>()
+                    val count = runCatching {
+                        SystemWideFileAccessManager(applicationContext).scanTree(
+                            grant.uri, maxDepth = 12, maxEntries = 100_000,
+                            cancelled = { scanCancelled.get() }
+                        ) { entry, depth ->
+                            if (samples.size < 200) samples += "${"  ".repeat(depth.coerceAtMost(8))}${entry.name}${if (entry.isDirectory) "/" else ""}"
+                        }
+                    }
+                    runOnUiThread {
+                        status.text = count.fold(
+                            { "SAF scan finished: $it entries. " + if (scanCancelled.get()) "Cancelled by user." else "Completed." },
+                            { "SAF scan failed: ${it.message}" }
+                        )
+                        content.addView(TextView(this).apply {
+                            text = samples.joinToString("\n").ifBlank { "No readable entries returned." }
+                            textSize = 11f; setPadding(0, 12, 0, 12)
+                        }, ViewGroup.LayoutParams(-1, -2))
+                    }
+                }, "droidconvert-saf-scan").start()
+            }
+        })
+        root.addView(action("Cancel SAF scan") { scanCancelled.set(true); status.text = "Cancellation requested…" })
         root.addView(action("Manage all files access") {
             val intent = SystemWideFileAccessManager(this).allFilesAccessSettingsIntent()
             if (intent != null) runCatching { startActivity(intent) } else status.text = "Not available on this Android version."
@@ -119,6 +152,7 @@ class SystemAccessActivity : ComponentActivity() {
 
 
     override fun onDestroy() {
+        scanCancelled.set(true)
         shizukuClient.clearStateListener()
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         super.onDestroy()
