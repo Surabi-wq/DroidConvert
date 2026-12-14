@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">DroidConvert Split Fixture</string>
+    <string name="fixture_text">Base language fixture</string>
+</resources>
