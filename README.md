@@ -1,6 +1,6 @@
 # DroidConvert
 
-Android APK inspection, byte-preserving extraction, split-package archiving, user-authorized file export, evidence-based compatibility analysis, and a Windows desktop archive extractor.
+Android APK inspection, byte-preserving export, complete installed split-package archiving, user-authorized PackageInstaller integration, evidence-based compatibility analysis, and a Windows desktop archive extractor.
 
 ## Layout
 - android/: Kotlin Android application and core services.
@@ -20,7 +20,7 @@ pretend otherwise. Without a publisher keystore, bundletool uses its default
 debug key, so the result cannot update the Play-signed installation.
 
 ## Platform constraints
-Android package visibility applies. SAF is used for user-selected destinations and documents. Private application sandbox data is not accessed. APK signatures are not bypassed. APKS is a ZIP container holding APK components, not a universal APK. An EXE wrapper launches an installed Android runtime; renaming APK to EXE is not conversion. Native Windows porting requires source code and an app-specific rewrite.
+Android package visibility applies. SAF is used for user-selected destinations and documents. Private application sandbox data is not accessed. APK signatures are not bypassed. APKS is a ZIP container holding the original base APK and all split APK components, not a universal standalone APK. DroidConvert 0.2.0 exports single-component installs as `.apk` and split installs as `.apks`; split archives must be installed from DroidConvert Export History so every component is staged through Android PackageInstaller. APK bytes are preserved and SHA-256 read-back verified. Android still enforces package signatures, downgrade rules and user confirmation. An EXE wrapper launches an installed Android runtime; renaming APK to EXE is not conversion. Native Windows porting requires source code and an app-specific rewrite.
 
 ## Build
 Requires JDK 17, Android SDK 35, Gradle 8.9+. In android/, generate the Gradle wrapper with gradle wrapper --gradle-version 8.9, then run ./gradlew testDebugUnitTest assembleDebug. On Windows, build the desktop extractor with `dotnet publish windows/DroidConvert.Desktop/DroidConvert.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/windows`.
