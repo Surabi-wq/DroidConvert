@@ -2,49 +2,55 @@
 
 Last updated: 2026-12-14
 
-## Android application
+## Android 0.5.0
 
 | Area | Status |
 |---|---|
-| Installed package inventory | Implemented with PackageManager source paths, base/split detection, app label/icon, version, size and ABI discovery. Android package-visibility policy still limits what can be listed. |
-| App navigation and interface | Dashboard, Apps, Analyze, History and Settings; light/dark system theme; search, package-type filters, sorting, details and compatibility report. |
-| Single APK export | Implemented. Copies original APK bytes without rebuilding or re-signing, validates ZIP payload and manifest, then verifies destination read-back using SHA-256. Output filename uses the application label and extension .apk. |
-| Installed split analysis | Implemented. Inspects available components for manifest, DEX, resources table, assets, native ABIs, package/version metadata and signer digest. |
-| Smart Build Engine | Implemented. Routes a complete single APK to byte-preserving export, a complete installed split set to complete split-package export, and incomplete inventories to a blocked diagnostic result. It never labels an installed split set as a universal APK. |\n| Complete split-package export | Implemented in Android 0.4.0. Streams the original base APK and every PackageManager-reported split into one DroidConvert `.apks` container, records split names, package/version, sizes and SHA-256 digests in `droidconvert-manifest.json`, and verifies the archive by SHA-256 read-back. Requires complete split-name mapping and successful component/package/signature inspection. |\n| Installed split to universal APK | Deliberately blocked when only installed split files are available. Original AAB module graph, bundle configuration, resource merge instructions and feature-fusing metadata cannot reliably be recovered from installed APK outputs. The app reports findings and does not emit a misleading base-only APK. |
-| APK Set input | Implemented for installation of DroidConvert `droidconvert-apks-v1` complete split containers and extraction of an existing root `universal.apk`. The universal APK is structurally validated and copied unchanged; archives without it are not merged. |
-| APK validation | Reads every non-directory ZIP entry to EOF, verifies decompressed byte counts and CRC values, rejects duplicate names and limits entry count. PackageManager parses extracted APK metadata and exposes signer information. Structural validation is not a substitute for apksigner cryptographic verification. |
-| Export feedback | Progress, cancellation, SHA-256 read-back checks and local history for successful/failed/cancelled exports. History can submit exported `.apk` or `.apks` files to Android PackageInstaller. |
-| UI/device verification | CI compilation and JVM unit tests are automated. Physical-device installation, runtime, OEM document-provider and TalkBack testing remain pending. |
+| Installed package inventory | PackageManager base/split paths, split names, version, app label, size and ABI inventory. |
+| Single APK export | Copies the original APK byte-for-byte, validates its ZIP payload and manifest, and verifies destination read-back with SHA-256. |
+| Split APK analysis | Inspects every PackageManager-reported component for manifest, DEX, resource table, assets, ABI, package/version and signer metadata. |
+| Smart Build Engine | Routes single APKs to direct export, complete split sets to standalone reconstruction, and incomplete inventories to a hard failure. |
+| Binary split merger | Added `AntiSplitReconstructionEngine` using ARSCLib 1.4.0 `ApkBundle.mergeModules(true)`. Merges binary resource tables, manifests, DEX entries and APK file entries; it does not concatenate ZIP archives. |
+| Manifest sanitation | Removes split-only manifest attributes and known Play split-delivery metadata from the merged manifest before writing. |
+| Conflict protection | Rejects conflicting duplicate non-structural ZIP paths; requires byte-identical duplicates. Verifies merged DEX inventory, resource table presence and native library paths. |
+| APK signing | Signs reconstructed output using an app-private persistent AndroidKeyStore key with apksig v1/v2/v3 support. |
+| APK validation | Reads all ZIP entries, checks manifest and package/version metadata, verifies signer cryptographically with apksig, and verifies the exported file by SHA-256 read-back. |
+| Export UI | Installed single and split apps now use one export action and a single `.apk` destination filename. |
+| Shizuku source staging | Uses the already-authorized Shizuku file service only when the app UID cannot read an installed APK source path. |
+| REA | REA source/docs were audited. REA is MIT-licensed but its Android decompilation flow is host-side Node/MCP with JADX and JDK; that MCP runtime is not embedded in the Android APK. DroidConvert performs on-device structural analysis with ARSCLib and PackageManager. |
+| Device verification | CI can verify compilation and JVM tests. Physical-device installation and app runtime tests are still required and are not claimed as completed. |
+
+## Reconstruction pipeline
+
+1. Discover PackageManager base APK and every reported split APK.
+2. Stage all source components in a private workspace.
+3. Validate ZIP structure, manifest, package identity, version and source signer consistency.
+4. Load APK modules with ARSCLib.
+5. Merge module resources, manifests, DEX and file entries structurally.
+6. Sanitize split-only manifest declarations.
+7. Sign the rebuilt APK with DroidConvert's persistent AndroidKeyStore key.
+8. Verify ZIP integrity, package/version metadata, DEX, resource table, native library paths and APK signature.
+9. Export exactly one `.apk` and verify its saved SHA-256.
+
+## Signature and compatibility
+
+The output of a reconstructed split set is a newly signed APK. The original Play Store signature cannot remain valid after the APK contents are changed. The new signing identity is stable for future exports from the same DroidConvert installation, but it differs from the publisher's Play App Signing identity. Android therefore will not accept the reconstructed APK as an update over the original publisher-signed installation; the original app may need to be uninstalled before installing the reconstructed copy.
+
+Only components actually installed and exposed by PackageManager can be merged. Dynamic feature modules that were never installed are not in the available component set. Play licensing, DRM and anti-tamper checks are not bypassed.
 
 ## Windows companion
 
 | Area | Status |
 |---|---|
-| Desktop package workspace | Branded WPF application; drag/drop and queue for APK, APKS, APKM, XAPK, ZIP and AAB inputs; archive inspection and safe extraction. |
-| AAB to universal APK | Implemented using official bundletool build-apks --mode=universal, followed by extraction of generated universal.apk. Requires Java, official bundletool JAR and Android SDK Build-Tools. |
-| Existing APKS universal extraction | Implemented only when the archive contains root universal.apk; does not combine device-targeted splits. |
-| Universal APK validation | Checks ZIP structure, duplicate entries, entry sizes, aggregate expanded size, manifest, DEX, resources table and native ABI inventory; uses Android aapt dump badging for package/version metadata and Android SDK apksigner for cryptographic signature verification. |
-| Signing identity | AAB universal builds currently use bundletool default debug key unless a publisher keystore workflow is added. The generated APK is not signed with the original Play App Signing key and cannot update the Play-installed app. |
-| Windows Android Emulator bridge | .NET CLI provisions/uses an existing AVD, installs a single APK or complete verified split set, checks package presence and optionally launches it. |
-| Native Windows conversion | Not implemented. Android DEX/ART code and .so libraries are not mechanically converted into native Windows EXE/DLL binaries. |
-
-## Output policy
-
-- A successful Android installed-app export produces one .apk file.
-- The app does not export a ZIP/APKS substitute for an installed split package.
-- An installed single APK is copied byte-for-byte; no signature changes occur.
-- A universal APK can be produced from the original .aab on Windows, or extracted unchanged from an APK Set that already contains universal.apk.
-- An APK is never created by renaming a split archive, copying only base.apk, or concatenating ZIP entries.
+| Desktop package workspace | Branded WPF application with queue and safe extraction for APK/APKS/APKM/XAPK/ZIP/AAB. |
+| AAB to universal APK | Uses official bundletool `build-apks --mode=universal`, then extracts the generated universal.apk. |
+| Existing APKS universal extraction | Extracts a root universal.apk when already present; it does not claim that device-targeted splits are universal. |
+| Universal APK validation | ZIP structure, duplicate entries, size limits, manifest, DEX, resources, ABI, aapt package metadata and apksigner signature validation. |
+| Windows Android Emulator bridge | Can install a single APK or a complete split set to an existing AVD and optionally launch it. |
+| Native Windows conversion | Not implemented. DEX/ART and Android .so libraries are not converted into native Windows EXE/DLL binaries. |
 
 ## Verification policy
 
-GitHub Actions checks Android unit tests/Kotlin compilation/release bundle assembly, Android APK packaging, Windows desktop/CLI builds and the APKS inspector. A green CI run proves those configured tasks completed for its commit. It does not prove every generated APK installs or runs on physical Android devices.
+A successful CI run proves only the tasks actually configured in that run. It does not prove that a reconstructed APK installs and runs on every Android device. The current reconstruction pipeline still requires real-device/emulator verification with representative Play Store applications, including configuration splits, feature splits, native ABIs and Android versions.
 
-Latest verified smart-export CI run: GitHub Actions run ID `49252941686`; all five jobs succeeded, including Android unit tests/Kotlin compilation, Android APK packaging, Windows desktop/CLI builds, and APKS inspector. The APK package artifact was produced by the `android-package` job. This CI run does not replace physical-device installation and runtime testing.
-
-## Known remaining engineering work
-
-1. Complete Windows universal APK validator CI after the latest metadata-validation changes.
-2. Add instrumented Android tests and verify install/launch on real devices or emulators.
-3. Add an optional user-provided publisher keystore workflow if an AAB-derived APK must update an existing publisher-signed installation.
-4. Do not implement split-to-universal merging unless the original AAB/build metadata or another authoritative reconstruction source is supplied.
+The APK merger dependency is Apache-2.0 (ARSCLib). REA is MIT. ApkRepacker-Revived is GPL-3.0 and was reviewed as a reference only; its GPL source is not copied into DroidConvert.
