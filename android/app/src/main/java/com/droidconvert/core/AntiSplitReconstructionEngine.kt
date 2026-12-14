@@ -9,6 +9,7 @@ import com.android.apksig.ApkSigner
 import com.android.apksig.ApkVerifier
 import com.reandroid.apk.ApkBundle
 import com.reandroid.apk.ApkModule
+import com.reandroid.arsc.value.DataType
 import java.io.File
 import java.math.BigInteger
 import java.security.KeyPairGenerator
@@ -30,6 +31,8 @@ data class ReconstructionReceipt(
 object AntiSplitReconstructionEngine {
     private const val SIGNING_ALIAS = "droidconvert.export.signing.v1"
     private const val ANDROID_NAME_ID = 0x01010003
+    private const val ANDROID_VALUE_ID = 0x01010024
+    private const val ANDROID_RESOURCE_ID = 0x01010025
     private val SPLIT_METADATA_NAMES = setOf(
         "com.android.vending.splits", "com.android.vending.splits.required",
         "com.android.vending.derived.apk.id", "com.android.stamp.source", "com.android.stamp.type"
@@ -139,30 +142,73 @@ object AntiSplitReconstructionEngine {
             componentFiles.size, dexCount, nativePaths.sorted(), sha256(signerCert.encoded))
     }
 
+    /**
+     * Split manifest sanitation adapted from REAndroid APKEditor's Apache-2.0
+     * Merger implementation. It removes split-only manifest declarations and
+     * resource-table references used by Play's split delivery metadata.
+     */
     private fun sanitizeMergedManifest(module: ApkModule) {
         require(module.hasAndroidManifest()) { "Merged module has no AndroidManifest.xml." }
         val manifest = module.androidManifest
         val root = manifest.manifestElement ?: error("Merged manifest root is missing.")
+
         root.removeAttributesWithName("split")
         root.removeAttributesWithName("splitTypes")
         root.removeAttributesWithName("requiredSplitTypes")
         root.removeAttributesWithId(0x0101064e) // android:requiredSplitTypes
         root.removeAttributesWithId(0x0101064f) // android:splitTypes
         root.removeAttributesWithId(0x01010591) // android:isSplitRequired
+
         val application = manifest.applicationElement
         if (application != null) {
             application.removeAttributesWithName("isSplitRequired")
             application.removeAttributesWithId(0x01010591)
-            val iterator = application.getElements("meta-data")
+
             val remove = mutableListOf<com.reandroid.arsc.chunk.xml.ResXmlElement>()
+            val iterator = application.getElements("meta-data")
             while (iterator.hasNext()) {
                 val element = iterator.next()
-                val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.getValueAsString()
-                if (name in SPLIT_METADATA_NAMES) remove += element
+                val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.dataAsString
+                val fusedBaseMarker = name == "com.android.dynamic.apk.fused.modules" &&
+                    element.searchAttributeByResourceId(ANDROID_VALUE_ID)?.dataAsString == "base"
+                if (name == "com.android.vending.splits") {
+                    removeSplitResourceEntries(element, module)
+                    remove += element
+                } else if (
+                    name?.startsWith("com.android.vending.") == true ||
+                    name?.startsWith("com.android.stamp.") == true ||
+                    fusedBaseMarker
+                ) {
+                    remove += element
+                }
             }
             remove.forEach { application.remove(it) }
         }
-        manifest.refreshFull()
+        manifest.refresh()
+    }
+
+    /**
+     * Remove only the resource files referenced by com.android.vending.splits.
+     * Resource IDs are nulled, not renumbered, because DEX may still reference them.
+     */
+    private fun removeSplitResourceEntries(
+        metadata: com.reandroid.arsc.chunk.xml.ResXmlElement,
+        module: ApkModule
+    ) {
+        if (!module.hasTableBlock()) return
+        val value = metadata.searchAttributeByResourceId(ANDROID_VALUE_ID)
+            ?: metadata.searchAttributeByResourceId(ANDROID_RESOURCE_ID)
+            ?: return
+        if (value.dataType != DataType.REFERENCE) return
+
+        val resource = module.tableBlock.getResource(value.data) ?: return
+        for (entry in resource) {
+            val resourceValue = entry.resValue ?: continue
+            val path = resourceValue.dataAsString
+            if (!path.isNullOrBlank()) module.zipEntryMap.remove(path)
+            entry.setNull(true)
+            entry.typeBlock?.parentSpecTypePair?.removeNullEntries(entry.id)
+        }
     }
 
     private fun verifyMergedContents(inputs: List<File>, output: File) {
