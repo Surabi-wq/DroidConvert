@@ -97,7 +97,7 @@ static InspectionReport Inspect(string path)
         {
             hasManifest = apkZip.GetEntry("AndroidManifest.xml") is not null;
             hasDex = apkZip.Entries.Any(x => System.Text.RegularExpressions.Regex.IsMatch(
-                x.FullName, @"(^|/)classes(\\d*)\\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+                x.FullName, @"(^|/)classes(\d*)\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
         }
         apks.Add(new ApkComponent(name, entry.Length, hash, Classify(name), hasManifest, hasDex));
     }
@@ -148,7 +148,7 @@ static void ExtractUniversalApk(string archivePath, string outputPath)
         {
             if (apk.GetEntry("AndroidManifest.xml") is null ||
                 !apk.Entries.Any(x => System.Text.RegularExpressions.Regex.IsMatch(x.FullName,
-                    @"(^|/)classes(\\d*)\\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+                    @"(^|/)classes(\d*)\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                 throw new InvalidDataException("universal.apk is missing AndroidManifest.xml or DEX bytecode.");
         }
         if (File.Exists(outputPath)) File.Delete(outputPath);
