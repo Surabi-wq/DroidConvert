@@ -1,6 +1,8 @@
 package com.droidconvert
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.Button
@@ -9,6 +11,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import com.droidconvert.core.AdvancedFileSystemExplorer
 import com.droidconvert.core.PermissionCapabilityAnalyzer
 import com.droidconvert.core.SystemWideFileAccessManager
 import com.droidconvert.core.ShizukuFileAccessClient
@@ -38,6 +41,14 @@ class SystemAccessActivity : ComponentActivity() {
             textSize = 13f; setPadding(0, 8, 0, 12)
         })
         root.addView(action("Grant directory access (SAF)") { treePicker.launch(null) })
+        root.addView(action("Grant MediaStore access") {
+            val permissions = when {
+                Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
+                else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            requestPermissions(permissions, 7302)
+        })
         root.addView(action("Manage all files access") {
             val intent = SystemWideFileAccessManager(this).allFilesAccessSettingsIntent()
             if (intent != null) runCatching { startActivity(intent) } else status.text = "Not available on this Android version."
@@ -90,8 +101,24 @@ class SystemAccessActivity : ComponentActivity() {
                 textSize = 13f; setPadding(0, 10, 0, 10)
             }, ViewGroup.LayoutParams(-1, -2))
         }
+        content.addView(TextView(this).apply { text = "\nDirectory access probes"; textSize = 17f })
+        AdvancedFileSystemExplorer().standardTargets().forEach { path ->
+            val probe = AdvancedFileSystemExplorer().probe(path)
+            content.addView(TextView(this).apply {
+                text = (if (probe.canList) "● READ/LIST" else "○ RESTRICTED") +
+                    (if (probe.canWrite) " · WRITE" else " · READ-ONLY") +
+                    "\n$path\n${probe.reason}"
+                textSize = 12f; setPadding(0, 8, 0, 8)
+            }, ViewGroup.LayoutParams(-1, -2))
+        }
         val grant = SystemWideFileAccessManager(this).savedTreeGrant()
         status.text = grant?.let { "Persisted SAF directory: ${it.uri}\nRead: ${it.read} · Write: ${it.write}" } ?: "No persisted SAF directory grant."
+    }
+
+    @Deprecated("Deprecated in Android API; retained for older Android runtime permission callbacks.")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7302) refresh()
     }
 
     override fun onDestroy() {
