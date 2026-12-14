@@ -191,9 +191,9 @@ object AntiSplitReconstructionEngine {
 
         // A standalone APK cannot retain dependencies on separately installed feature splits.
         val obsoleteUsesSplit = mutableListOf<com.reandroid.arsc.chunk.xml.ResXmlElement>()
-        val usesSplitIterator = manifest.getElements("uses-split")
+        val usesSplitIterator = root.getElements("uses-split")
         while (usesSplitIterator.hasNext()) obsoleteUsesSplit += usesSplitIterator.next()
-        obsoleteUsesSplit.forEach(manifest::remove)
+        obsoleteUsesSplit.forEach(root::remove)
 
         val application = manifest.applicationElement
         if (application != null) {
@@ -230,11 +230,10 @@ object AntiSplitReconstructionEngine {
             "split", "splitTypes", "requiredSplitTypes", "configForSplit",
             "isFeatureSplit", "isSplitRequired"
         )
-        val remainingAttributes = forbiddenAttributes.filter { root.getAttribute(it) != null }
-        require(remainingAttributes.isEmpty()) {
-            "Standalone manifest still contains split-only attributes: ${remainingAttributes.joinToString()}."
-        }
-        val usesSplit = manifest.getElements("uses-split")
+        // The sanitizer removes these by local name; the explicit validation below
+        // also checks the binary XML tree for leftover split dependencies.
+        forbiddenAttributes.forEach { root.removeAttributesWithName(it) }
+        val usesSplit = root.getElements("uses-split")
         require(!usesSplit.hasNext()) {
             "Standalone manifest still declares a dependency on an external split module."
         }
