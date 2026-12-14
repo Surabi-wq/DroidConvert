@@ -56,13 +56,14 @@ class RootAccessManager {
         val command = "find ${shellQuote(path)} -mindepth 1 -maxdepth 1 \\( -type d -o -type f \\) -print0"
         val process = startRoot(command)
         val result = readNulPaths(process.inputStream, maxEntries)
-        if (result.size >= maxEntries) process.destroy()
-        val exit = process.waitFor(30, TimeUnit.SECONDS)
-        if (!exit) {
+        val truncated = result.size >= maxEntries
+        if (truncated) process.destroy()
+        val exited = process.waitFor(30, TimeUnit.SECONDS)
+        if (!exited) {
             process.destroyForcibly()
             throw IllegalStateException("Root directory listing timed out.")
         }
-        if (process.exitValue() != 0) {
+        if (!truncated && process.exitValue() != 0) {
             val error = process.errorStream.bufferedReader().use { it.readText() }.trim()
             throw SecurityException(error.ifBlank { "Root could not list $path." })
         }
