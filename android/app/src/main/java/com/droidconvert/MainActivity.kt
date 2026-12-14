@@ -49,60 +49,6 @@ class MainActivity : ComponentActivity() {
         exportSelectedPackage(uri, item, pendingOutputName)
     }
 
-    private val saveSplitPackage = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        val item = selected
-        if (uri == null || item == null) { busy(false, "Split package export cancelled"); return@registerForActivityResult }
-        exportCompleteSplitPackage(uri, item, pendingOutputName)
-    }
-
-    private val importSplitPackage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        installSplitArchive(uri)
-    }
-
-    private val openUniversalApkSet = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        pendingUniversalSource = uri
-        saveUniversalApk.launch("DroidConvert_Universal.apk")
-    }
-
-    private val saveUniversalApk = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { destination ->
-        val source = pendingUniversalSource
-        pendingUniversalSource = null
-        if (destination == null || source == null) { busy(false, "Universal APK extraction cancelled"); return@registerForActivityResult }
-        runUniversalApkExtraction(source, destination)
-    }
-
-    private fun runUniversalApkExtraction(source: android.net.Uri, destination: android.net.Uri) {
-        val outputName = "DroidConvert_Universal.apk"
-        val control = newExportControl()
-        activeExportControl = control
-        showExportProgress("Extracting and validating universal.apk…")
-        worker.execute {
-            try {
-                val receipt = ApkSetUniversalExtractor.extract(this, source, destination, control)
-                val summary = "Universal APK extracted from APK Set · ${receipt.packageName} · version ${receipt.versionCode} · ${formatBytes(receipt.bytes)} · SHA-256 ${receipt.sha256}. The APK payload was not rebuilt or re-signed."
-                addHistory(outputName, destination.toString(), true, summary)
-                runOnUiThread {
-                    activeExportControl = null
-                    busy(false, "Universal APK export complete")
-                    message("Universal APK export complete", summary)
-                }
-            } catch (error: Exception) {
-                val cancelled = error is CancellationException
-                deletePartialDestination(destination)
-                addHistory(outputName, destination.toString(), false, error.message ?: "Universal APK extraction failed.", if (cancelled) "cancelled" else "failed")
-                runOnUiThread {
-                    activeExportControl = null
-                    busy(false, if (cancelled) "Universal APK extraction cancelled" else "Universal APK extraction failed")
-                    message("Universal APK extraction failed", error.message ?: "The selected APK Set could not provide a verified universal.apk.")
-                }
-            }
-        }
-    }
-
     /** Exports a single APK or a complete, byte-preserving split package set. */
     private fun exportSelectedPackage(uri: android.net.Uri, item: InstalledPackage, outputName: String) {
         runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
@@ -178,88 +124,12 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     activeExportControl = null
                     busy(false, if (cancelled) "Export cancelled" else "Standalone APK reconstruction failed")
-                    if (item.isSplitPackage && !cancelled) {
-                        offerSplitArchiveFallback(item, e.message ?: "The single-APK output did not pass validation.")
-                    } else {
-                        message(if (cancelled) "Export cancelled" else "APK export failed", e.message ?: "The APK could not be validated.")
-                    }
-                }
-            } finally {
-                tempDir?.deleteRecursively()
-            }
-        }
-    }
-
-    private fun offerSplitArchiveFallback(item: InstalledPackage, reason: String) {
-        AlertDialog.Builder(this)
-            .setTitle("Standalone APK was not produced")
-            .setMessage(
-                "DroidConvert could not verify a single reconstructed APK. The original installed components can still be preserved as a complete .apks package.\n\nReason: $reason\n\nThe .apks file is not a universal APK; it contains the base APK and reported split APKs with integrity metadata."
-            )
-            .setPositiveButton("Export complete .apks") { _, _ ->
-                selected = item
-                pendingOutputName = packageSplitExportFileName(item)
-                saveSplitPackage.launch(pendingOutputName)
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
-    /** Exports the complete installed base + split set without modifying component APKs. */
-    private fun exportCompleteSplitPackage(uri: android.net.Uri, item: InstalledPackage, outputName: String) {
-        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-        val control = newExportControl()
-        activeExportControl = control
-        showExportProgress("Inspecting every installed APK component…")
-        worker.execute {
-            var tempDir: File? = null
-            try {
-                require(item.isSplitPackage) { "Complete split-package export is only for split installations." }
-                require(item.splitApkNames.size == item.splitApkPaths.size) {
-                    "PackageManager did not provide a complete split-name mapping. Refresh the application inventory and retry."
-                }
-                tempDir = File(cacheDir, "split-export-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
-                require(tempDir.mkdirs()) { "Could not create private temporary export directory." }
-                val shizuku = ShizukuFileAccessSession.current()
-                val staged = item.allApkPaths.mapIndexed { index, path ->
-                    control.checkCancelled()
-                    val source = File(path)
-                    if (source.isFile && source.canRead()) source
-                    else {
-                        val service = shizuku ?: throw SecurityException(
-                            "Installed component is not readable by the app process: ${source.name}. Connect and authorize Shizuku, then retry."
-                        )
-                        val target = File(tempDir, "component-$index.apk")
-                        service.copyFileTo(path, target) { control.cancelled.get() }
-                        target
-                    }
-                }
-                val stagedItem = item.copy(
-                    baseApkPath = staged.first().absolutePath,
-                    splitApkPaths = staged.drop(1).map(File::getAbsolutePath)
-                )
-                val inventory = InstalledComponentInventoryEngine.inspect(stagedItem)
-                require(inventory.isComplete) {
-                    inventory.toUserReport() + "\n\nExport stopped: the complete set of readable and structurally valid source components is required."
-                }
-                val receipt = CompleteSplitPackageExporter.export(
-                    stagedItem, staged, uri, contentResolver, this, control
-                )
-                val summary = "Complete split package exported · ${receipt.componentCount} APK components · ${formatBytes(receipt.componentBytes)} component data · ${formatBytes(receipt.bytes)} archive · package ${receipt.packageName} · version ${receipt.versionCode} · SHA-256 read-back verified. This is an installable split package, not a universal APK."
-                addHistory(outputName, uri.toString(), true, summary)
-                runOnUiThread {
-                    activeExportControl = null
-                    busy(false, "Complete split package export complete")
-                    message("Complete split package exported", summary + "\n\nUse Export history → Install complete APK set. Android Package Installer will stage every component in one session.")
-                }
-            } catch (error: Exception) {
-                val cancelled = error is CancellationException
-                deletePartialDestination(uri)
-                addHistory(outputName, uri.toString(), false, error.message ?: "Split package export failed.", if (cancelled) "cancelled" else "failed")
-                runOnUiThread {
-                    activeExportControl = null
-                    busy(false, if (cancelled) "Split package export cancelled" else "Split package export failed")
-                    message("Complete split package export failed", error.message ?: "The complete component set could not be verified.")
+                    message(
+                        if (cancelled) "Export cancelled" else "No valid standalone APK was created",
+                        if (cancelled) "Export was cancelled and the partial file was removed."
+                        else (e.message ?: "The installed application could not be reconstructed into one valid APK.") +
+                            "\n\nNo archive, split files, or placeholder APK was created. The original installed application remains unchanged."
+                    )
                 }
             } finally {
                 tempDir?.deleteRecursively()
@@ -355,8 +225,6 @@ class MainActivity : ComponentActivity() {
         section("Quick actions")
         action("Installed applications","Search, inspect and export APK packages","Browse apps") { current="Apps"; render() }
         action("Compatibility analyzer","Review package requirements against this device","Open analyzer") { current="Analyze"; render() }
-        action("Install APK set from file","Install a transferred .apks archive with all base and split components. Do not install base.apk by itself.","Choose .apks file") { importSplitPackage.launch(arrayOf("application/zip", "application/octet-stream")) }
-        action("Extract Universal APK from APK Set","Extract and validate an existing universal.apk. Device-targeted split archives without universal.apk are not merged.","Choose APK Set") { openUniversalApkSet.launch(arrayOf("application/zip", "application/octet-stream")) }
         section("Storage overview")
         // Measure the device's shared internal data volume, not DroidConvert's private
         // app-data directory. filesDir points into the same volume but obscures the
@@ -381,7 +249,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun appPage() {
         heading("Installed applications","${apps.size} packages detected on this device.")
-        info("Smart package export","DroidConvert selects an output compatible with the installed package layout.","Single APK → original .apk. Split installation → complete .apks package containing base + all reported splits. Universal APK is only extracted from a genuine universal.apk or built from the original AAB on the desktop companion.")
+        info("Ekspor satu APK","Pilih aplikasi yang terpasang. DroidConvert menganalisis base APK, seluruh split, resource, DEX, manifest, dan pustaka native lalu mencoba merekonstruksi satu APK yang dapat dipasang. Hanya berkas .apk yang akan diberikan; jika rekonstruksi tidak lolos validasi, tidak ada berkas ekspor palsu.")
         val search=EditText(this).apply {
             hint="Search app name or package ID"; setSingleLine(true); textSize=14f; setTextColor(ink); setHintTextColor(muted)
             setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface,13,stroke); setText(query)
