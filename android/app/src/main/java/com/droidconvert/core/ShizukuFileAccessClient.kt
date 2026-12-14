@@ -66,7 +66,7 @@ class ShizukuFileAccessClient(private val context: Context) {
             FileOutputStream(destination).use { output ->
                 while (copied < expectedBytes) {
                     if (cancelled()) throw java.util.concurrent.CancellationException("Shizuku file copy cancelled.")
-                    val requested = minOf(1_048_576L, expectedBytes - copied).toInt()
+                    val requested = minOf(524_288L, expectedBytes - copied).toInt()
                     val chunk = service.readFileChunk(sourcePath, copied, requested)
                     require(chunk.isNotEmpty()) { "Shizuku read ended before the expected file size." }
                     output.write(chunk)
