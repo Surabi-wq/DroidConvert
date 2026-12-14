@@ -178,7 +178,7 @@ public partial class MainWindow : Window
             bundleToolPath = toolPicker.FileName;
 
             var signingChoice = MessageBox.Show(this,
-                "bundletool will use its default debug signing key because no publisher keystore was supplied. The resulting APK is a genuine universal APK, but it will NOT be signed with the original Play App Signing key and cannot update the Play-installed app. Continue?",
+                "bundletool will use its default debug signing key because no publisher keystore was supplied. DroidConvert will then verify the APK cryptographic signature with Android SDK Build-Tools apksigner. Set ANDROID_SDK_ROOT or ANDROID_HOME to an installed Android SDK. The resulting APK will NOT be signed with the original Play App Signing key and cannot update the Play-installed app. Continue?",
                 "Universal APK · signing notice", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
             if (signingChoice != MessageBoxResult.OK) return;
         }
