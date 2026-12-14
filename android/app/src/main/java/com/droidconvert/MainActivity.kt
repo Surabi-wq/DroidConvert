@@ -228,8 +228,23 @@ class MainActivity : ComponentActivity() {
         action("Installed applications","Search, inspect and export APK packages","Browse apps") { current="Apps"; render() }
         action("Compatibility analyzer","Review package requirements against this device","Open analyzer") { current="Analyze"; render() }
         section("Storage overview")
-        val fs=runCatching{android.os.StatFs(filesDir.absolutePath)}.getOrNull()
-        info("Device storage",if(fs!=null) "${formatBytes(fs.availableBytes)} available" else "Unavailable","Storage volume containing DroidConvert; not a measurement of APK data.")
+        // Measure the device's shared internal data volume, not DroidConvert's private
+        // app-data directory. filesDir points into the same volume but obscures the
+        // distinction between total capacity, used space, and free space in the UI.
+        val fs = runCatching { android.os.StatFs(android.os.Environment.getDataDirectory().absolutePath) }.getOrNull()
+        if (fs != null) {
+            val totalBytes = fs.totalBytes.coerceAtLeast(0L)
+            val freeBytes = fs.availableBytes.coerceIn(0L, totalBytes)
+            val usedBytes = (totalBytes - freeBytes).coerceAtLeast(0L)
+            val usedPercent = if (totalBytes > 0L) ((usedBytes * 100.0) / totalBytes).toInt().coerceIn(0, 100) else 0
+            info(
+                "Internal device storage",
+                "${formatBytes(usedBytes)} used of ${formatBytes(totalBytes)} · ${formatBytes(freeBytes)} available",
+                "Storage usage: $usedPercent%. This reports the shared internal data volume visible to Android, not just DroidConvert's own files. Removable SD cards and other separate volumes are not included."
+            )
+        } else {
+            info("Internal device storage", "Unavailable", "Android did not provide storage-volume statistics.")
+        }
         section("Recent activity")
         val historyCount = readHistory().length()
         action("Export history", "${historyCount} recorded export attempts", "View history") { current="History"; render() }
