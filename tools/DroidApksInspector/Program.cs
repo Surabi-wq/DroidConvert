@@ -8,9 +8,9 @@ const int MaxEntries = 100_000;
 
 if (args.Length == 0 || args[0] is "--help" or "-h")
 {
-    Console.WriteLine("Droid APKS Inspector 1.0");
-    Console.WriteLine("Inspect Android .apks/.apkm/.xapk/.zip containers without modifying APK payloads.");
-    Console.WriteLine("Usage: DroidApksInspector inspect <archive> [--json <report.json>] [--extract <directory>]");
+    Console.WriteLine("Droid APKS Inspector 1.1");
+    Console.WriteLine("Inspect APKS containers and safely extract an existing universal.apk.");
+    Console.WriteLine("Usage: DroidApksInspector inspect <archive> [--json <report.json>] [--extract <directory>] [--extract-universal <output.apk>]");
     return;
 }
 if (args[0] != "inspect" || args.Length < 2)
@@ -23,6 +23,7 @@ if (args[0] != "inspect" || args.Length < 2)
 var archivePath = Path.GetFullPath(args[1]);
 string? jsonPath = Option(args, "--json");
 string? extractPath = Option(args, "--extract");
+string? universalOutput = Option(args, "--extract-universal");
 try
 {
     if (!File.Exists(archivePath)) throw new FileNotFoundException("Input archive not found.", archivePath);
@@ -31,11 +32,12 @@ try
     Console.WriteLine($"Container: {report.ContainerName}");
     Console.WriteLine($"Entries: {report.EntryCount}; APK components: {report.ApkComponents.Count}");
     Console.WriteLine($"Expanded bytes: {report.ExpandedBytes:N0}");
-    Console.WriteLine($"toc.pb: {(report.HasBundletoolToc ? "present (bundletool metadata detected)" : "not present")}");
-    Console.WriteLine($"DroidConvert manifest: {(report.HasDroidConvertManifest ? "present" : "not present")}");
+    Console.WriteLine($"toc.pb: {(report.HasBundletoolToc ? "present" : "not present")}");
+    Console.WriteLine($"Existing universal.apk: {(report.HasUniversalApk ? "available for standalone extraction" : "not present")}");
     foreach (var apk in report.ApkComponents)
         Console.WriteLine($"  {apk.Role,-10} {apk.Path} | {apk.Size:N0} bytes | SHA-256 {apk.Sha256} | manifest {(apk.HasAndroidManifest ? "OK" : "MISSING")}");
     foreach (var warning in report.Warnings) Console.WriteLine("WARNING: " + warning);
+    Console.WriteLine("Standalone APK result: " + report.StandaloneResult);
     Console.WriteLine("Install readiness: " + report.Readiness);
     if (jsonPath is not null)
     {
@@ -45,6 +47,7 @@ try
         Console.WriteLine("JSON report: " + target);
     }
     if (extractPath is not null) ExtractApks(archivePath, Path.GetFullPath(extractPath), report);
+    if (universalOutput is not null) ExtractUniversalApk(archivePath, Path.GetFullPath(universalOutput));
     if (report.ApkComponents.Count == 0 || report.ApkComponents.Any(x => !x.HasAndroidManifest))
         Environment.ExitCode = 1;
 }
@@ -68,7 +71,7 @@ static InspectionReport Inspect(string path)
     var apks = new List<ApkComponent>();
     var warnings = new List<string>();
     long expanded = 0;
-    bool toc = false, dcManifest = false;
+    bool toc = false, dcManifest = false, universal = false;
     foreach (var entry in archive.Entries)
     {
         var name = entry.FullName;
@@ -82,16 +85,21 @@ static InspectionReport Inspect(string path)
         if (expanded > MaxArchiveExpandedBytes) throw new InvalidDataException("Expanded archive exceeds 8 GiB safety limit.");
         if (name == "toc.pb") toc = true;
         if (name == "droidconvert-manifest.json") dcManifest = true;
+        if (name.Equals("universal.apk", StringComparison.OrdinalIgnoreCase)) universal = true;
         if (!name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)) continue;
         if (entry.Length == 0) { warnings.Add("Empty APK entry: " + name); continue; }
         string hash;
         using (var stream = entry.Open())
         using (var sha = SHA256.Create()) hash = Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant();
-        bool hasManifest;
+        bool hasManifest, hasDex;
         using (var apkStream = entry.Open())
         using (var apkZip = new ZipArchive(apkStream, ZipArchiveMode.Read, leaveOpen: false))
+        {
             hasManifest = apkZip.GetEntry("AndroidManifest.xml") is not null;
-        apks.Add(new ApkComponent(name, entry.Length, hash, Classify(name), hasManifest));
+            hasDex = apkZip.Entries.Any(x => System.Text.RegularExpressions.Regex.IsMatch(
+                x.FullName, @"(^|/)classes(\\d*)\\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        }
+        apks.Add(new ApkComponent(name, entry.Length, hash, Classify(name), hasManifest, hasDex));
     }
     var format = toc ? "Google bundletool APKS (toc.pb)" :
         dcManifest ? "DroidConvert APKS archive" :
@@ -99,14 +107,18 @@ static InspectionReport Inspect(string path)
     if (!toc && !dcManifest && apks.Count > 0)
         warnings.Add("No toc.pb or DroidConvert manifest. Split targeting/variant metadata cannot be established from this archive alone.");
     if (toc)
-        warnings.Add("toc.pb is present. This inspector inventories components but does not resolve device targeting or claim that every APK in every variant can be installed together.");
+        warnings.Add("A bundletool APKS may contain alternative variants. Do not install every APK entry together.");
     if (!apks.Any(x => x.Role == "base")) warnings.Add("No clearly named base APK was detected.");
+    var universalComponent = apks.FirstOrDefault(x => x.Path.Equals("universal.apk", StringComparison.OrdinalIgnoreCase));
+    var standalone = universalComponent is null ? "NO — no root universal.apk; split components cannot be merged into a universal APK" :
+        !universalComponent.HasAndroidManifest || !universalComponent.HasDex ? "NO — universal.apk failed structural validation" :
+        "YES — an existing universal.apk is present; it can be extracted without changing its bytes or signature";
     var readiness = apks.Count == 0 ? "NOT READY — no APK payloads detected" :
         apks.Any(x => !x.HasAndroidManifest) ? "INVALID — one or more APK payloads lack AndroidManifest.xml" :
-        toc ? "INSPECTED — bundletool variant/device selection still required before installation" :
+        toc ? "INSPECTED — device-specific variant selection is still required for split installation" :
         dcManifest ? "INSPECTED — DroidConvert manifest must also pass its integrity verifier" :
         "INSPECTED ONLY — package identity, split relationships and device compatibility are not proven";
-    return new InspectionReport(Path.GetFileName(path), format, archive.Entries.Count, expanded, toc, dcManifest, apks, warnings, readiness);
+    return new InspectionReport(Path.GetFileName(path), format, archive.Entries.Count, expanded, toc, dcManifest, universal, apks, warnings, standalone, readiness);
 }
 
 static string Classify(string path)
@@ -114,9 +126,37 @@ static string Classify(string path)
     var file = Path.GetFileName(path);
     if (file.Equals("base.apk", StringComparison.OrdinalIgnoreCase)) return "base";
     if (path.Contains("/splits/", StringComparison.OrdinalIgnoreCase) || file.StartsWith("split_", StringComparison.OrdinalIgnoreCase)) return "split";
+    if (file.Equals("universal.apk", StringComparison.OrdinalIgnoreCase)) return "universal";
     if (path.Contains("standalone", StringComparison.OrdinalIgnoreCase)) return "standalone";
-    if (path.Contains("universal", StringComparison.OrdinalIgnoreCase)) return "universal";
     return "APK payload";
+}
+
+static void ExtractUniversalApk(string archivePath, string outputPath)
+{
+    using var archive = ZipFile.OpenRead(archivePath);
+    var entry = archive.GetEntry("universal.apk")
+        ?? throw new InvalidDataException("This archive has no root universal.apk. A split APK set cannot be converted into a universal APK by merging its parts. Obtain the original AAB or a universal APK from the publisher.");
+    var directory = Path.GetDirectoryName(outputPath)!;
+    Directory.CreateDirectory(directory);
+    var temporary = outputPath + ".partial-" + Guid.NewGuid().ToString("N");
+    try
+    {
+        using (var source = entry.Open())
+        using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            source.CopyTo(target);
+        using (var apk = ZipFile.OpenRead(temporary))
+        {
+            if (apk.GetEntry("AndroidManifest.xml") is null ||
+                !apk.Entries.Any(x => System.Text.RegularExpressions.Regex.IsMatch(x.FullName,
+                    @"(^|/)classes(\\d*)\\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+                throw new InvalidDataException("universal.apk is missing AndroidManifest.xml or DEX bytecode.");
+        }
+        if (File.Exists(outputPath)) File.Delete(outputPath);
+        File.Move(temporary, outputPath);
+        Console.WriteLine("Extracted existing universal APK without modifying its contents: " + outputPath);
+        Console.WriteLine("SHA-256: " + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(outputPath))).ToLowerInvariant());
+    }
+    finally { if (File.Exists(temporary)) File.Delete(temporary); }
 }
 
 static void ExtractApks(string archivePath, string destination, InspectionReport report)
@@ -148,7 +188,7 @@ static void ExtractApks(string archivePath, string destination, InspectionReport
     Console.WriteLine("Verified APK components extracted to: " + destination);
 }
 
-sealed record ApkComponent(string Path, long Size, string Sha256, string Role, bool HasAndroidManifest);
+sealed record ApkComponent(string Path, long Size, string Sha256, string Role, bool HasAndroidManifest, bool HasDex);
 sealed record InspectionReport(string ContainerName, string Format, int EntryCount, long ExpandedBytes,
-    bool HasBundletoolToc, bool HasDroidConvertManifest, List<ApkComponent> ApkComponents,
-    List<string> Warnings, string Readiness);
+    bool HasBundletoolToc, bool HasDroidConvertManifest, bool HasUniversalApk, List<ApkComponent> ApkComponents,
+    List<string> Warnings, string StandaloneResult, string Readiness);
