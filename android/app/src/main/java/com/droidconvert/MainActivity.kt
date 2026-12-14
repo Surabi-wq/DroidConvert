@@ -447,6 +447,7 @@ class MainActivity : ComponentActivity() {
             c.addView(text(fileName, 14f, true, ink))
             c.addView(text(when (outcome) { "cancelled" -> "Cancelled"; "completed" -> "Completed"; else -> "Failed" }, 12f, true, when (outcome) { "cancelled" -> muted; "completed" -> Color.rgb(35, 150, 105); else -> Color.rgb(205, 75, 75) }))
             c.addView(text(stamp, 11f, false, muted)); c.addView(text(item.optString("message"), 11f, false, muted))
+            if (fileName.endsWith(".apks", true)) c.addView(text("Do not extract this archive or install base.apk manually. Use Install complete APK set below.", 11f, true, Color.rgb(205, 145, 45)))
             if (success) {
                 if (fileName.endsWith(".apk", true) || fileName.endsWith(".apks", true)) {
                     val baseOnly = item.optString("message").contains("base APK only", ignoreCase = true)
