@@ -31,5 +31,8 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    // Binary split/resource merger (Apache-2.0) and Android APK signing/verification.
+    implementation("io.github.reandroid:ARSCLib:1.4.0")
+    implementation("com.android.tools.build:apksig:8.7.3")
     testImplementation("junit:junit:4.13.2")
 }
