@@ -21,9 +21,21 @@ class PermissionCapabilityAnalyzer(private val context: Context) {
         val external = Environment.getExternalStorageDirectory()
         val sharedStorageListable = external.canRead() && runCatching { external.listFiles() != null }.getOrDefault(false)
         val packageReadable = runCatching { context.packageManager.getInstalledApplications(0).isNotEmpty() }.getOrDefault(false)
-        val imagePermission = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
-        val videoPermission = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
-        val audioPermission = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val imagePermission = when {
+            Build.VERSION.SDK_INT >= 34 -> context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+                context.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+            Build.VERSION.SDK_INT >= 33 -> context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+            else -> context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+        val videoPermission = when {
+            Build.VERSION.SDK_INT >= 34 -> context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+                context.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+            Build.VERSION.SDK_INT >= 33 -> context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+            else -> context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+        val audioPermission = if (Build.VERSION.SDK_INT >= 33)
+            context.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        else context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         return listOf(
             CapabilityStatus("Standard shared storage", sharedStorageListable, if (sharedStorageListable) "Shared storage root can be listed." else "Shared storage listing is denied or unavailable."),
             CapabilityStatus("All files access", storage.hasAllFilesAccess(), if (storage.hasAllFilesAccess()) "MANAGE_EXTERNAL_STORAGE granted." else "Not granted or not supported on this Android version."),
