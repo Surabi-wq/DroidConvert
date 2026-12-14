@@ -11,8 +11,8 @@ class PackageInventory(context: Context) {
     private val packageManager = appContext.packageManager
 
     /**
-     * On Android 11+, the platform filters package queries unless broad visibility
-     * is granted or a package matches a declared <queries> entry.
+     * On Android 11+, package visibility is controlled by QUERY_ALL_PACKAGES
+     * or by packages/intents declared in the manifest's queries element.
      */
     fun hasBroadPackageVisibility(): Boolean =
         Build.VERSION.SDK_INT < 30 ||
@@ -33,24 +33,55 @@ class PackageInventory(context: Context) {
                 } else {
                     packageManager.getPackageInfo(info.packageName, 0)
                 }
-                // Prefer the ApplicationInfo attached to PackageInfo: this keeps the
-                // package metadata and the source/split paths from the same snapshot.
-                val packageApp = pkg.applicationInfo ?: info
-                val base = packageApp.sourceDir ?: return@mapNotNull null
-                val splits = packageApp.splitSourceDirs?.toList().orEmpty()
-                val paths = listOf(base) + splits
+                val app = pkg.applicationInfo ?: info
+                val base = sequenceOf(app.sourceDir, app.publicSourceDir)
+                    .firstOrNull { !it.isNullOrBlank() }
+                    ?: return@mapNotNull null
+
+                val directSplits = app.splitSourceDirs.orEmpty().toList()
+                val publicSplits = app.splitPublicSourceDirs.orEmpty().toList()
+                val splitCount = maxOf(directSplits.size, publicSplits.size)
+                val splits = (0 until splitCount).mapNotNull { index ->
+                    directSplits.getOrNull(index)?.takeIf { it.isNotBlank() }
+                        ?: publicSplits.getOrNull(index)?.takeIf { it.isNotBlank() }
+                }
                 val splitNames = pkg.splitNames?.toList().orEmpty()
-                val code = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
+                val warnings = buildList {
+                    if (app.sourceDir.isNullOrBlank() && !app.publicSourceDir.isNullOrBlank()) {
+                        add("Base path was obtained from publicSourceDir because sourceDir was empty.")
+                    }
+                    if (directSplits.size != publicSplits.size && directSplits.isNotEmpty() && publicSplits.isNotEmpty()) {
+                        add("splitSourceDirs and splitPublicSourceDirs have different lengths; primary paths were preferred by index.")
+                    }
+                    if (splitNames.size != splits.size) {
+                        add("PackageManager reported ${splits.size} split paths and ${splitNames.size} split names.")
+                    }
+                    if (splits.size < splitCount) {
+                        add("One or more split paths were blank in both sourceDir arrays.")
+                    }
+                }
+                val sourcePaths = listOf(base) + splits
+                val versionCode = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
+
                 InstalledPackage(
-                    label = packageManager.getApplicationLabel(info).toString(),
-                    packageName = info.packageName,
+                    label = packageManager.getApplicationLabel(app).toString(),
+                    packageName = app.packageName ?: info.packageName,
                     versionName = pkg.versionName,
-                    versionCode = code,
+                    versionCode = versionCode,
                     baseApkPath = base,
                     splitApkPaths = splits,
                     splitApkNames = splitNames,
-                    totalSourceBytes = paths.sumOf { path -> File(path).takeIf { it.isFile && it.canRead() }?.length() ?: 0L },
-                    nativeAbis = detectNativeAbis(paths)
+                    totalSourceBytes = sourcePaths.sumOf { path ->
+                        File(path).takeIf { it.isFile && it.canRead() }?.length() ?: 0L
+                    },
+                    nativeAbis = detectNativeAbis(sourcePaths),
+                    firstInstallTime = pkg.firstInstallTime,
+                    lastUpdateTime = pkg.lastUpdateTime,
+                    minSdkVersion = app.minSdkVersion,
+                    targetSdkVersion = app.targetSdkVersion,
+                    nativeLibraryDir = app.nativeLibraryDir,
+                    sharedLibraryFiles = app.sharedLibraryFiles?.toList().orEmpty(),
+                    inventoryWarnings = warnings
                 )
             } catch (_: PackageManager.NameNotFoundException) {
                 null // Package changed while the inventory was being read.
@@ -65,8 +96,6 @@ class PackageInventory(context: Context) {
     private fun detectNativeAbis(apkPaths: List<String>): Set<String> {
         val abis = linkedSetOf<String>()
         apkPaths.forEach { path ->
-            // ABI inspection is advisory. A damaged or temporarily unreadable split must
-            // not hide an otherwise installed package from the inventory.
             runCatching {
                 ZipFile(path).use { zip ->
                     val entries = zip.entries()

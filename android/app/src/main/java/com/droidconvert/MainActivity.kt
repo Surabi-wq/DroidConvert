@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
                         baseApkPath = staged.first().absolutePath,
                         splitApkPaths = staged.drop(1).map(File::getAbsolutePath)
                     )
-                    val analysis = InstalledSplitAnalyzer.analyze(stagedItem, this)
+                    val analysis = UniversalApkReconstructionEngine.inspectInstalled(stagedItem, this)
                     val plan = SmartBuildEngine.planInstalled(stagedItem, analysis)
                     require(plan.route == SmartBuildRoute.RECONSTRUCT_STANDALONE_APK) {
                         "${plan.title}\n${plan.explanation}\n\n${analysis.toUserReport()}"
@@ -177,13 +177,32 @@ class MainActivity : ComponentActivity() {
                 addHistory(outputName, uri.toString(), false, e.message ?: "APK reconstruction failed.", if (cancelled) "cancelled" else "failed")
                 runOnUiThread {
                     activeExportControl = null
-                    busy(false, if (cancelled) "Export cancelled" else "APK reconstruction failed")
-                    message(if (cancelled) "Export cancelled" else "APK reconstruction failed", e.message ?: "The APK could not be validated.")
+                    busy(false, if (cancelled) "Export cancelled" else "Standalone APK reconstruction failed")
+                    if (item.isSplitPackage && !cancelled) {
+                        offerSplitArchiveFallback(item, e.message ?: "The single-APK output did not pass validation.")
+                    } else {
+                        message(if (cancelled) "Export cancelled" else "APK export failed", e.message ?: "The APK could not be validated.")
+                    }
                 }
             } finally {
                 tempDir?.deleteRecursively()
             }
         }
+    }
+
+    private fun offerSplitArchiveFallback(item: InstalledPackage, reason: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Standalone APK was not produced")
+            .setMessage(
+                "DroidConvert could not verify a single reconstructed APK. The original installed components can still be preserved as a complete .apks package.\n\nReason: $reason\n\nThe .apks file is not a universal APK; it contains the base APK and reported split APKs with integrity metadata."
+            )
+            .setPositiveButton("Export complete .apks") { _, _ ->
+                selected = item
+                pendingOutputName = packageSplitExportFileName(item)
+                saveSplitPackage.launch(pendingOutputName)
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     /** Exports the complete installed base + split set without modifying component APKs. */
@@ -219,16 +238,12 @@ class MainActivity : ComponentActivity() {
                     baseApkPath = staged.first().absolutePath,
                     splitApkPaths = staged.drop(1).map(File::getAbsolutePath)
                 )
-                val analysis = InstalledSplitAnalyzer.analyze(stagedItem, this)
-                val buildPlan = SmartBuildEngine.planInstalled(stagedItem, analysis)
-                require(buildPlan.route == SmartBuildRoute.RECONSTRUCT_STANDALONE_APK) {
-                    "${buildPlan.title}\n${buildPlan.explanation}\n\n${analysis.toUserReport()}"
-                }
-                require(analysis.components.size == staged.size) {
-                    analysis.toUserReport() + "\n\nExport stopped: not every installed component could be inspected."
+                val inventory = InstalledComponentInventoryEngine.inspect(stagedItem)
+                require(inventory.isComplete) {
+                    inventory.toUserReport() + "\n\nExport stopped: the complete set of readable and structurally valid source components is required."
                 }
                 val receipt = CompleteSplitPackageExporter.export(
-                    item, staged, uri, contentResolver, control
+                    stagedItem, staged, uri, contentResolver, control
                 )
                 val summary = "Complete split package exported · ${receipt.componentCount} APK components · ${formatBytes(receipt.componentBytes)} component data · ${formatBytes(receipt.bytes)} archive · package ${receipt.packageName} · version ${receipt.versionCode} · SHA-256 read-back verified. This is an installable split package, not a universal APK."
                 addHistory(outputName, uri.toString(), true, summary)
@@ -432,6 +447,16 @@ class MainActivity : ComponentActivity() {
             .ifBlank { "Application" }
         val packageId = item.packageName.replace('.', '_')
         return "${label}.apk"
+    }
+
+    private fun packageSplitExportFileName(item: InstalledPackage): String {
+        val label = item.label.trim()
+            .replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
+            .replace(Regex("\\s+"), "_")
+            .trim('_', '.', ' ')
+            .take(64)
+            .ifBlank { "Application" }
+        return "${label}.apks"
     }
 
     private fun visiblePackages(): List<InstalledPackage> = apps.filter {

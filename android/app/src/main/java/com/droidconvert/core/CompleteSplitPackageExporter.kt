@@ -50,6 +50,14 @@ object CompleteSplitPackageExporter {
         require(archivePaths.toSet().size == archivePaths.size) {
             "Two split names map to the same safe archive filename. Refusing to create an ambiguous package."
         }
+        val inventoryItem = item.copy(
+            baseApkPath = sourceFiles.first().absolutePath,
+            splitApkPaths = sourceFiles.drop(1).map(File::getAbsolutePath)
+        )
+        val inventory = InstalledComponentInventoryEngine.inspect(inventoryItem)
+        require(inventory.isComplete) {
+            "Complete split export requires every reported component to be readable and structurally valid.\n${inventory.toUserReport()}"
+        }
         sourceFiles.forEachIndexed { index, file ->
             ApkSourceValidator.validate(file, requireManifest = true)
             require(file.isFile && file.canRead()) { "APK component is unreadable: ${file.name}" }
@@ -73,6 +81,7 @@ object CompleteSplitPackageExporter {
                     val splitName = if (index == 0) "base" else item.splitApkNames[index - 1]
                     val sessionFileName = if (index == 0) "base.apk" else splitSessionFileName(splitName)
                     val archivePath = if (index == 0) "base.apk" else "splits/$sessionFileName"
+                    val component = inventory.components[index]
                     val digest = MessageDigest.getInstance("SHA-256")
                     var copied = 0L
                     zip.putNextEntry(ZipEntry(archivePath))
@@ -93,11 +102,28 @@ object CompleteSplitPackageExporter {
                     require(copied == beforeLength && source.length() == beforeLength && source.lastModified() == beforeModified) {
                         "Source component changed while exporting: ${source.name}"
                     }
+                    val componentHash = digest.digest().toHex()
+                    require(componentHash == component.sha256) {
+                        "Component changed after inventory hashing: ${component.componentName}"
+                    }
                     entries += JSONObject().apply {
+                        put("componentId", component.componentId)
                         put("path", archivePath)
                         put("splitName", splitName)
+                        put("componentType", component.componentType)
+                        put("originalFileName", source.name)
+                        put("packageName", item.packageName)
+                        put("versionCode", item.versionCode)
                         put("size", copied)
-                        put("sha256", digest.digest().toHex())
+                        put("sha256", componentHash)
+                        put("nativeAbis", JSONArray(component.nativeAbis))
+                        put("density", component.density ?: JSONObject.NULL)
+                        put("language", component.language ?: JSONObject.NULL)
+                        put("dexCount", component.dexCount)
+                        put("hasResourcesTable", component.hasResourcesTable)
+                        put("manifestPresent", component.manifestPresent)
+                        put("extractionStatus", component.extractionStatus)
+                        put("validationStatus", component.validationStatus)
                     }
                 }
 
@@ -107,7 +133,18 @@ object CompleteSplitPackageExporter {
                     put("versionName", item.versionName ?: JSONObject.NULL)
                     put("versionCode", item.versionCode)
                     put("createdAt", System.currentTimeMillis())
+                    put("inventorySchemaVersion", 2)
                     put("components", JSONArray(entries))
+                    put("dependencyGraph", JSONArray(inventory.dependencyGraph.map { edge ->
+                        JSONObject().apply {
+                            put("from", edge.fromComponentId)
+                            put("to", edge.toComponentId)
+                            put("relationship", edge.relationship)
+                            put("evidence", edge.evidence)
+                        }
+                    }))
+                    put("unresolvedDependencies", JSONArray(inventory.unresolvedDependencies))
+                    put("diagnostics", JSONArray(inventory.findings))
                 }
                 zip.putNextEntry(ZipEntry(MANIFEST_ENTRY))
                 zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
