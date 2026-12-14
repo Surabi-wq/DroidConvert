@@ -141,10 +141,23 @@ class SystemWideFileAccessManager(private val context: Context) {
         return DocumentsContract.deleteDocument(resolver, uri)
     }
 
+    fun moveDocument(source: Uri, sourceParent: Uri, targetParent: Uri, explicitConfirmation: Boolean): Uri {
+        require(explicitConfirmation) { "Explicit user confirmation is required before moving a document." }
+        require(hasPersistedRead(source) && hasPersistedWrite(source)) { "Read/write access to the source is required." }
+        require(hasPersistedWrite(sourceParent) && hasPersistedWrite(targetParent)) { "Write access to both parent directories is required." }
+        return DocumentsContract.moveDocument(resolver, source, sourceParent, targetParent)
+            ?: throw IllegalStateException("Document provider does not support or refused this move.")
+    }
+
     fun copyDocumentContents(source: Uri, destination: Uri, allowOverwrite: Boolean = false): Long {
         require(hasPersistedRead(source)) { "A persisted read grant is required for the source." }
         require(hasPersistedWrite(destination)) { "A persisted write grant is required for the destination." }
-        require(allowOverwrite) { "Explicit overwrite authorization is required before writing to an existing destination." }
+        val existingSize = resolver.query(destination, arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        }
+        require(existingSize == 0L || allowOverwrite) {
+            "Destination may contain existing data; explicit overwrite authorization is required."
+        }
         var copied = 0L
         openRead(source).use { input ->
             openWrite(destination, "wt").use { output ->
