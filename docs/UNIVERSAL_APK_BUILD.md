@@ -82,3 +82,5 @@ The Android app does not currently execute bundletool's AAB-to-universal build. 
 ## Android split analysis scope
 
 The split analyzer reports component count, component names, file sizes, manifest presence, DEX count, native ABI directories, and obvious configuration split labels. These are structural observations, not proof of full resource dependency resolution, package signature equivalence, feature-module fusion, or runtime compatibility. Android PackageInstaller remains the authoritative installation path for the complete split set.
+
+The Android installed-split report also asks PackageManager to parse each component and reports package name, version code, signer SHA-256, resource-table presence, asset count, DEX count, and native ABI directories. It flags component package/version/signer mismatches where PackageManager exposes the metadata. These are diagnostic checks; they do not reconstruct bundle-level resource relationships.
