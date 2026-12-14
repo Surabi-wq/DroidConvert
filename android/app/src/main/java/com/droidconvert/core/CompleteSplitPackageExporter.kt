@@ -204,7 +204,7 @@ object CompleteSplitPackageExporter {
             require(version == item.versionCode) {
                 "Version mismatch in ${file.name}: expected ${item.versionCode}, found $version."
             }
-            val actualSplitName = info.applicationInfo?.splitName.orEmpty()
+            val actualSplitName = info.splitNames?.singleOrNull().orEmpty()
             val expectedSplitName = if (index == 0) "" else item.splitApkNames[index - 1]
             require(actualSplitName == expectedSplitName) {
                 "Split identity mismatch in ${file.name}: expected '$expectedSplitName', found '$actualSplitName'."
