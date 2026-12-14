@@ -87,7 +87,7 @@ object ApkPackageInstaller {
                             // names can make valid Play Store split sets fail to install.
                             val sessionName = entry.name.substringAfterLast('/')
                             require(sessionNames.add(sessionName)) { "Duplicate PackageInstaller entry name: $sessionName" }
-                            require(sessionName == "base.apk" || sessionName.matches(Regex("split_[A-Za-z0-9._-]+\\.apk"))) {
+                            require(sessionName == "base.apk" || sessionName.matches(Regex("split_[A-Za-z0-9._+-]+\\.apk"))) {
                                 "Invalid Android split APK filename: $sessionName"
                             }
                             session.openWrite(sessionName, 0, -1).use { output ->

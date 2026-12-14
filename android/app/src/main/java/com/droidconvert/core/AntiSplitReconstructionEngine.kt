@@ -68,10 +68,9 @@ object AntiSplitReconstructionEngine {
         copyStreaming(componentFiles.first(), File(stagedDir, "base.apk"), control)
         val stagedSplitNames = HashSet<String>()
         componentFiles.drop(1).forEachIndexed { index, source ->
-            val safeName = item.splitApkNames[index]
-                .replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "split_$index" }
+            val safeName = SplitApkFileName.validate(item.splitApkNames[index])
             require(stagedSplitNames.add(safeName) && safeName != "base") {
-                "Split names collide after safe filename normalization."
+                "Duplicate or reserved split name in installed component inventory."
             }
             val target = File(stagedDir, "$safeName.apk")
             copyStreaming(source, target, control)

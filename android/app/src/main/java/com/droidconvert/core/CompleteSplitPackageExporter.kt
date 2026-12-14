@@ -223,12 +223,8 @@ object CompleteSplitPackageExporter {
         }
     }
 
-    private fun splitSessionFileName(splitName: String): String {
-        val safe = splitName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .trim('.', '_', '-')
-            .ifBlank { "unnamed" }
-        return "split_$safe.apk"
-    }
+    private fun splitSessionFileName(splitName: String): String =
+        SplitApkFileName.sessionFileName(splitName)
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
