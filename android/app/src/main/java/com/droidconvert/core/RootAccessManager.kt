@@ -53,7 +53,7 @@ class RootAccessManager {
     fun listDirectory(path: String, maxEntries: Int = 20_000): List<String> {
         requireSafePath(path)
         require(maxEntries in 1..100_000)
-        val command = "find ${shellQuote(path)} -mindepth 1 -maxdepth 1 -print0"
+        val command = "find ${shellQuote(path)} -mindepth 1 -maxdepth 1 \\( -type d -o -type f \\) -print0"
         val process = startRoot(command)
         val result = readNulPaths(process.inputStream, maxEntries)
         val exit = process.waitFor(30, TimeUnit.SECONDS)
