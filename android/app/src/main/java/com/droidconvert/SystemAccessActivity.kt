@@ -123,6 +123,7 @@ class SystemAccessActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        shizukuClient.clearStateListener()
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         super.onDestroy()
     }
