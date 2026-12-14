@@ -15,6 +15,7 @@ import com.droidconvert.core.AdvancedFileSystemExplorer
 import com.droidconvert.core.PermissionCapabilityAnalyzer
 import com.droidconvert.core.SystemWideFileAccessManager
 import com.droidconvert.core.ShizukuFileAccessClient
+import com.droidconvert.core.ShizukuFileAccessSession
 import rikka.shizuku.Shizuku
 
 class SystemAccessActivity : ComponentActivity() {
@@ -33,7 +34,7 @@ class SystemAccessActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Shizuku.addRequestPermissionResultListener(permissionListener)
-        shizukuClient = ShizukuFileAccessClient(this)
+        shizukuClient = ShizukuFileAccessSession.get(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 20, 24, 24) }
         root.addView(TextView(this).apply { text = "System Access Center"; textSize = 23f })
         root.addView(TextView(this).apply {
@@ -75,7 +76,7 @@ class SystemAccessActivity : ComponentActivity() {
                 }
             }
         })
-        root.addView(action("Disconnect Shizuku file service") { shizukuClient.disconnect(); refresh() })
+        root.addView(action("Disconnect Shizuku file service") { ShizukuFileAccessSession.disconnect(); refresh() })
         root.addView(action("Recheck capabilities") { refresh() })
         status = TextView(this).apply { textSize = 12f; setPadding(0, 12, 0, 8) }
         root.addView(status)
@@ -122,7 +123,6 @@ class SystemAccessActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        shizukuClient.disconnect()
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         super.onDestroy()
     }
