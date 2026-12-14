@@ -106,7 +106,10 @@ class SystemWideFileAccessManager(private val context: Context) {
         var count = 0L
         while (queue.isNotEmpty() && count < maxEntries && !cancelled()) {
             val (parent, depth) = queue.removeFirst()
-            val id = runCatching { DocumentsContract.getDocumentId(parent) }.getOrNull() ?: continue
+            val id = runCatching {
+                if (DocumentsContract.isTreeUri(parent)) DocumentsContract.getTreeDocumentId(parent)
+                else DocumentsContract.getDocumentId(parent)
+            }.getOrNull() ?: continue
             if (!visited.add(id)) continue
             val children = runCatching { listChildren(treeUri, parent) }.getOrDefault(emptyList())
             for (entry in children) {
