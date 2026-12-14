@@ -29,37 +29,22 @@ class PackageInventory(context: Context) {
         return apps.mapNotNull { info ->
             try {
                 val pkg = if (Build.VERSION.SDK_INT >= 33) {
-                    packageManager.getPackageInfo(info.packageName, PackageManager.PackageInfoFlags.of(0))
+                    packageManager.getPackageInfo(info.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_SHARED_LIBRARY_FILES.toLong()))
                 } else {
-                    packageManager.getPackageInfo(info.packageName, 0)
+                    packageManager.getPackageInfo(info.packageName, PackageManager.GET_SHARED_LIBRARY_FILES)
                 }
                 val app = pkg.applicationInfo ?: info
-                val base = sequenceOf(app.sourceDir, app.publicSourceDir)
-                    .firstOrNull { !it.isNullOrBlank() }
-                    ?: return@mapNotNull null
-
-                val directSplits = app.splitSourceDirs.orEmpty().toList()
-                val publicSplits = app.splitPublicSourceDirs.orEmpty().toList()
-                val splitCount = maxOf(directSplits.size, publicSplits.size)
-                val splits = (0 until splitCount).mapNotNull { index ->
-                    directSplits.getOrNull(index)?.takeIf { it.isNotBlank() }
-                        ?: publicSplits.getOrNull(index)?.takeIf { it.isNotBlank() }
-                }
                 val splitNames = pkg.splitNames?.toList().orEmpty()
-                val warnings = buildList {
-                    if (app.sourceDir.isNullOrBlank() && !app.publicSourceDir.isNullOrBlank()) {
-                        add("Base path was obtained from publicSourceDir because sourceDir was empty.")
-                    }
-                    if (directSplits.size != publicSplits.size && directSplits.isNotEmpty() && publicSplits.isNotEmpty()) {
-                        add("splitSourceDirs and splitPublicSourceDirs have different lengths; primary paths were preferred by index.")
-                    }
-                    if (splitNames.size != splits.size) {
-                        add("PackageManager reported ${splits.size} split paths and ${splitNames.size} split names.")
-                    }
-                    if (splits.size < splitCount) {
-                        add("One or more split paths were blank in both sourceDir arrays.")
-                    }
-                }
+                val resolvedPaths = ApkSourcePathResolver.resolve(
+                    app.sourceDir,
+                    app.publicSourceDir,
+                    app.splitSourceDirs.orEmpty().toList(),
+                    app.splitPublicSourceDirs.orEmpty().toList(),
+                    splitNames
+                )
+                val base = resolvedPaths.basePath ?: return@mapNotNull null
+                val splits = resolvedPaths.splitPaths
+                val warnings = resolvedPaths.warnings
                 val sourcePaths = listOf(base) + splits
                 val versionCode = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
 

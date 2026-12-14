@@ -20,11 +20,22 @@ class InstalledApplicationFileInspector(private val context: Context) {
     @Suppress("DEPRECATION")
     fun inspect(packageName: String): InstalledApplicationFiles {
         val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= 33) PackageManager.PackageInfoFlags.of(0) else null
-        val info = if (Build.VERSION.SDK_INT >= 33) pm.getPackageInfo(packageName, flags!!) else pm.getPackageInfo(packageName, 0)
+        val flags = if (Build.VERSION.SDK_INT >= 33) {
+            PackageManager.PackageInfoFlags.of(PackageManager.GET_SHARED_LIBRARY_FILES.toLong())
+        } else null
+        val info = if (Build.VERSION.SDK_INT >= 33) {
+            pm.getPackageInfo(packageName, flags!!)
+        } else pm.getPackageInfo(packageName, PackageManager.GET_SHARED_LIBRARY_FILES)
         val app = info.applicationInfo
-        val base = app?.sourceDir?.let(::File)
-        val splits = app?.splitSourceDirs.orEmpty().map(::File)
+        val resolved = ApkSourcePathResolver.resolve(
+            app?.sourceDir,
+            app?.publicSourceDir,
+            app?.splitSourceDirs.orEmpty().toList(),
+            app?.splitPublicSourceDirs.orEmpty().toList(),
+            info.splitNames?.toList().orEmpty()
+        )
+        val base = resolved.basePath?.let(::File)
+        val splits = resolved.splitPaths.map(::File)
         val all = listOfNotNull(base) + splits
         val readable = all.filter { it.isFile && it.canRead() }
         val inaccessible = all.filterNot { it.isFile && it.canRead() }.map { it.absolutePath }
