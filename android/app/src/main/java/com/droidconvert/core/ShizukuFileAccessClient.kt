@@ -36,7 +36,7 @@ class ShizukuFileAccessClient(private val context: Context) {
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 remote = IFileAccessService.Stub.asInterface(binder)
-                val uid = runCatching { remote?.uid ?: -1 }.getOrDefault(-1)
+                val uid = runCatching { remote?.getUid() ?: -1 }.getOrDefault(-1)
                 stateListener?.invoke("Shizuku file service connected. Service UID=$uid (${when (uid) { 0 -> "root"; 2000 -> "ADB shell"; else -> "other" }}).")
             }
             override fun onServiceDisconnected(name: ComponentName?) {
