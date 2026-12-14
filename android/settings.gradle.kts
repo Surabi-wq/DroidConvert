@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "DroidConvert"
-include(":app", ":split-fixture")
+include(":app", ":split-fixture", ":split-feature")
