@@ -18,6 +18,15 @@
     <application android:allowBackup="false" android:label="DroidConvert"
         android:icon="@drawable/ic_droidconvert"
         android:theme="@style/AppTheme">
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL">
+            <meta-data android:name="rikka.shizuku.client.V3_SUPPORT" android:value="true" />
+        </provider>
         <receiver android:name="com.droidconvert.core.PackageInstallReceiver" android:exported="false" />
         <activity android:name=".SystemAccessActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
