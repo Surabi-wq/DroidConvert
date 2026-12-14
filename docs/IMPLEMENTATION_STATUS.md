@@ -10,10 +10,10 @@ Last updated: 2026-12-14
 | App navigation and interface | Dashboard, Apps, Analyze, History and Settings; light/dark system theme; search, package-type filters, sorting, details and compatibility report. |
 | Single APK export | Implemented. Copies original APK bytes without rebuilding or re-signing, validates ZIP payload and manifest, then verifies destination read-back using SHA-256. Output filename uses the application label and extension .apk. |
 | Installed split analysis | Implemented. Inspects available components for manifest, DEX, resources table, assets, native ABIs, package/version metadata and signer digest. |
-| Installed split to universal APK | Deliberately blocked when only installed split files are available. Original AAB module graph, bundle configuration, resource merge instructions and feature-fusing metadata cannot reliably be recovered from installed APK outputs. The app reports findings and does not emit a misleading base-only APK. |
-| APK Set input | Implemented for complete split-set installation and extraction of an existing root universal.apk. The universal APK is structurally validated and copied unchanged; archives without it are not merged. |
+| Smart Build Engine | Implemented. Routes a complete single APK to byte-preserving export, a complete installed split set to complete split-package export, and incomplete inventories to a blocked diagnostic result. It never labels an installed split set as a universal APK. |\n| Complete split-package export | Implemented in Android 0.4.0. Streams the original base APK and every PackageManager-reported split into one DroidConvert `.apks` container, records split names, package/version, sizes and SHA-256 digests in `droidconvert-manifest.json`, and verifies the archive by SHA-256 read-back. Requires complete split-name mapping and successful component/package/signature inspection. |\n| Installed split to universal APK | Deliberately blocked when only installed split files are available. Original AAB module graph, bundle configuration, resource merge instructions and feature-fusing metadata cannot reliably be recovered from installed APK outputs. The app reports findings and does not emit a misleading base-only APK. |
+| APK Set input | Implemented for installation of DroidConvert `droidconvert-apks-v1` complete split containers and extraction of an existing root `universal.apk`. The universal APK is structurally validated and copied unchanged; archives without it are not merged. |
 | APK validation | Reads every non-directory ZIP entry to EOF, verifies decompressed byte counts and CRC values, rejects duplicate names and limits entry count. PackageManager parses extracted APK metadata and exposes signer information. Structural validation is not a substitute for apksigner cryptographic verification. |
-| Export feedback | Progress, cancellation, SHA-256 read-back checks and local history for successful/failed/cancelled exports. |
+| Export feedback | Progress, cancellation, SHA-256 read-back checks and local history for successful/failed/cancelled exports. History can submit exported `.apk` or `.apks` files to Android PackageInstaller. |
 | UI/device verification | CI compilation and JVM unit tests are automated. Physical-device installation, runtime, OEM document-provider and TalkBack testing remain pending. |
 
 ## Windows companion
@@ -40,7 +40,7 @@ Last updated: 2026-12-14
 
 GitHub Actions checks Android unit tests/Kotlin compilation/release bundle assembly, Android APK packaging, Windows desktop/CLI builds and the APKS inspector. A green CI run proves those configured tasks completed for its commit. It does not prove every generated APK installs or runs on physical Android devices.
 
-Latest verified Android test/build run before the current Windows universal-validator change: CI run #196, all five jobs succeeded, including Android unit tests and APK packaging. The Windows universal-validator changes are being checked in the next CI run.
+Latest verified smart-export CI run: GitHub Actions run ID `49252941686`; all five jobs succeeded, including Android unit tests/Kotlin compilation, Android APK packaging, Windows desktop/CLI builds, and APKS inspector. The APK package artifact was produced by the `android-package` job. This CI run does not replace physical-device installation and runtime testing.
 
 ## Known remaining engineering work
 
