@@ -130,8 +130,13 @@ object ApkPortabilityAnalyzer {
         require(dexReport.warnings.isEmpty()) {
             "Standalone APK DEX validation failed: ${dexReport.warnings.take(5).joinToString("; ")}"
         }
-        require(dexReport.dexEntryCount > 0 && dexReport.definedClassCount > 0) {
-            "Standalone APK contains no readable DEX bytecode."
+        val declaresCode = ((parsed.applicationInfo?.flags ?: 0) and
+            android.content.pm.ApplicationInfo.FLAG_HAS_CODE) != 0
+        require(
+            (dexReport.dexEntryCount > 0 && dexReport.definedClassCount > 0) ||
+                (!declaresCode && abis.isNotEmpty())
+        ) {
+            "Standalone APK contains neither readable DEX bytecode nor a native-only payload."
         }
         return ApkPortabilityReport(
             parsed.packageName, version, minSdk, targetSdk, abis,
