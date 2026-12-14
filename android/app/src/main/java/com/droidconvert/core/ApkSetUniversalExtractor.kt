@@ -20,6 +20,8 @@ data class UniversalApkExtractionReceipt(
  * This extracts that APK unchanged; it does not attempt to merge device-targeted splits.
  */
 object ApkSetUniversalExtractor {
+    private const val MAX_UNIVERSAL_APK_BYTES = 2L * 1024L * 1024L * 1024L
+    private const val DISK_RESERVE_BYTES = 32L * 1024L * 1024L
     fun extract(
         context: Context,
         source: Uri,
@@ -36,8 +38,22 @@ object ApkSetUniversalExtractor {
                         val entry = zip.nextEntry ?: break
                         if (entry.name == "universal.apk" && !entry.isDirectory) {
                             check(!found) { "APK Set contains more than one root universal.apk entry." }
+                            val available = context.cacheDir.usableSpace
+                            val allowed = minOf(MAX_UNIVERSAL_APK_BYTES, (available - DISK_RESERVE_BYTES).coerceAtLeast(0L))
+                            require(allowed > 0L) { "Insufficient temporary storage to safely extract universal.apk." }
                             temp.outputStream().buffered().use { output ->
-                                zip.copyTo(output, 64 * 1024)
+                                val buffer = ByteArray(64 * 1024)
+                                var copied = 0L
+                                while (true) {
+                                    control.checkCancelled()
+                                    val read = zip.read(buffer)
+                                    if (read < 0) break
+                                    copied += read
+                                    require(copied <= allowed) {
+                                        "universal.apk exceeds the safe extraction limit or available temporary storage."
+                                    }
+                                    output.write(buffer, 0, read)
+                                }
                                 output.flush()
                             }
                             found = true
