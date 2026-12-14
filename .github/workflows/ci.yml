@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies DroidConvert 0.6.3 APK-only export, unit tests, APK signing and emulator launch/reconstruction smoke tests.
+# CI verifies DroidConvert 0.8.0 APK export, split reconstruction fixture, unit tests, APK signing and emulator launch.
 
 on:
   push:
@@ -152,18 +152,10 @@ jobs:
           disable-animations: true
           script: |
             adb wait-for-device
-            for attempt in $(seq 1 90); do
-              BOOT="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)"
-              API="$(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\\r' || true)"
-              PM_READY="$(adb shell pm list packages --user 0 2>/dev/null | head -n 1 | tr -d '\\r' || true)"
-              if [ "$BOOT" = "1" ] && [ "$API" = "35" ] && [ -n "$PM_READY" ]; then
-                break
-              fi
-              sleep 2
-            done
-            test "$(adb shell getprop sys.boot_completed | tr -d '\\r')" = "1"
-            test "$(adb shell getprop ro.build.version.sdk | tr -d '\\r')" = "35"
-            test -n "$(adb shell pm list packages --user 0 | head -n 1)"
+            # The emulator action already waits for Android boot; assert readiness without a multi-line shell loop.
+            test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+            test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "35"
+            adb shell pm list packages --user 0 | grep -q '^package:'
             adb install -r artifacts/android/DroidConvert.apk
             adb shell monkey -p com.droidconvert 1
             sleep 3
