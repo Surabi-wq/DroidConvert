@@ -323,15 +323,39 @@ class MainActivity : ComponentActivity() {
             val actions=LinearLayout(this).apply{gravity=Gravity.END}
             actions.addView(button("Details"){showDetails(item)})
             actions.addView(button("Analyze"){analyze(item)})
+            if (item.isSplitPackage) {
+                actions.addView(button("Universal APK check") {
+                    worker.execute {
+                        val report = runCatching { InstalledSplitAnalyzer.analyze(item).toUserReport() }
+                            .getOrElse { "Split analysis failed: ${it.message ?: "unknown error"}" }
+                        runOnUiThread { message("Universal APK reconstruction analysis", report) }
+                    }
+                })
+            }
             actions.addView(button(if (item.isSplitPackage) "Export APK set" else "Export APK") {
                 selected = item
                 pendingOutputName = packageExportFileName(item)
                 if (item.isSplitPackage) {
                     AlertDialog.Builder(this)
                         .setTitle("Export complete APK set")
-                        .setMessage("This installation contains ${item.splitApkPaths.size + 1} APK components. DroidConvert will preserve the base APK and all split APKs in one .apks archive, verify every component, and provide an in-app installation action. It will not incorrectly label an incomplete base APK as a complete .apk.")
+                        .setMessage("This installation contains ${item.splitApkPaths.size + 1} APK components. DroidConvert will first analyze all available components. A standalone Universal APK cannot be safely rebuilt from installed splits without the original bundle metadata. You can export the complete .apks set for split-aware installation.")
                         .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Export .apks") { _, _ -> saveSplitPackage.launch(pendingOutputName) }
+                        .setPositiveButton("Analyze first") { _, _ ->
+                            worker.execute {
+                                val report = runCatching { InstalledSplitAnalyzer.analyze(item).toUserReport() }
+                                    .getOrElse { "Split analysis failed: ${it.message ?: "unknown error"}" }
+                                runOnUiThread {
+                                    message("Universal APK reconstruction analysis", report)
+                                    AlertDialog.Builder(this)
+                                        .setTitle("Export complete APK set?")
+                                        .setMessage("A universal APK cannot be proven buildable from this installed split set. Export all components as .apks instead?")
+                                        .setNegativeButton("Cancel", null)
+                                        .setPositiveButton("Export .apks") { _, _ -> saveSplitPackage.launch(pendingOutputName) }
+                                        .show()
+                                }
+                            }
+                        }
+                        .setNeutralButton("Export .apks") { _, _ -> saveSplitPackage.launch(pendingOutputName) }
                         .show()
                 } else {
                     savePackage.launch(pendingOutputName)
