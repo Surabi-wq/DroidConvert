@@ -48,6 +48,13 @@ object AntiSplitReconstructionEngine {
         require(componentFiles.all { it.isFile && it.canRead() }) { "One or more APK components are unavailable." }
         require(workspace.exists() || workspace.mkdirs()) { "Cannot create reconstruction workspace." }
 
+        componentFiles.forEach { file ->
+            control.checkCancelled()
+            require(!hasApkEditorProtectedEntries(file)) {
+                "Reconstruction stopped because ${file.name} contains APKEditor protection markers. DroidConvert will not bypass an application's anti-editing protection."
+            }
+        }
+
         val signerSets = mutableListOf<String>()
         componentFiles.forEach { file ->
             control.checkCancelled()
@@ -225,6 +232,20 @@ object AntiSplitReconstructionEngine {
             entry.setNull(true)
             entry.typeBlock?.parentSpecTypePair?.removeNullEntries(entry.id)
         }
+    }
+
+    /**
+     * Mirrors APKEditor's documented protection guard: entries below
+     * classes.dex/ or AndroidManifest.xml/ mark an APK as protected against editing.
+     */
+    internal fun hasApkEditorProtectedEntries(file: File): Boolean = ZipFile(file).use { zip ->
+        val entries = zip.entries()
+        var protected = false
+        while (entries.hasMoreElements() && !protected) {
+            val name = entries.nextElement().name
+            protected = name.startsWith("classes.dex/") || name.startsWith("AndroidManifest.xml/")
+        }
+        protected
     }
 
     private fun verifyMergedContents(inputs: List<File>, output: File) {
