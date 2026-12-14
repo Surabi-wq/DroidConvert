@@ -14,7 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.droidconvert.core.RootAccessManager
 import java.io.File
 import java.io.FileInputStream
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
@@ -108,13 +107,18 @@ class RootFileBrowserActivity : ComponentActivity() {
             val selected = entries.getOrNull(position) ?: return@OnItemClickListener
             status.text = "Checking $selected…"
             worker.execute {
-                val directory = runCatching { rootAccess.isDirectory(selected) }.getOrDefault(false)
+                val directory = runCatching { rootAccess.isDirectory(selected) }
                 runOnUiThread {
-                    if (directory) browse(selected)
-                    else {
-                        pendingSource = selected
-                        createDocument.launch(File(selected).name.ifBlank { "export.bin" })
-                    }
+                    directory.fold(
+                        { isDirectory ->
+                            if (isDirectory) browse(selected)
+                            else {
+                                pendingSource = selected
+                                createDocument.launch(File(selected).name.ifBlank { "export.bin" })
+                            }
+                        },
+                        { error -> status.text = "Cannot inspect selected path: ${error.message}" }
+                    )
                 }
             }
         }
