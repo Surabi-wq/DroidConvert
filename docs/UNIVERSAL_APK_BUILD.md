@@ -98,3 +98,6 @@ The Android app's user-facing export path is APK-only. Batch archive export and 
 - Legacy split archive import/installation code, where present, is an input/install capability and is not an export format.
 
 Do not describe split reconstruction, AAB conversion on Android, or runtime compatibility as complete until the relevant source pipeline and device/emulator tests are implemented and pass.
+
+
+Current implementation note: The APK export function has a single destination path and no archive-output argument. The installed split action runs reconstruction inspection and does not create a base-only APK.
