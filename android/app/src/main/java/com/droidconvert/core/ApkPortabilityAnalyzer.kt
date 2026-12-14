@@ -102,7 +102,7 @@ object ApkPortabilityAnalyzer {
             warnings += "Only some CPU architectures are packaged. Other devices may fail to load native libraries."
         }
         val requiredFeatures = parsed.reqFeatures.orEmpty().mapNotNull { feature ->
-            feature.name ?: feature.glEsVersion?.let { "OpenGL ES ${it ushr 16}.${it and 0xffff}" }
+            feature.name ?: feature.glEsVersion?.let { "OpenGL ES requirement (encoded value $it)" }
         }.distinct()
         val sharedLibraries = installed.sharedLibraryFiles.distinct()
         if (sharedLibraries.isNotEmpty()) {
