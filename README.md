@@ -41,3 +41,12 @@ Android package visibility applies. APK signatures are not bypassed. APKS is a Z
 
 Android: JDK 17, Android SDK 35, Gradle 8.9+.
 Inspector: .NET 8 SDK; run the usage command above or publish a self-contained executable using dotnet publish.
+
+
+## Android 0.8.0 — split APK reconstruction
+
+The Android exporter stages every PackageManager-reported base and split APK before inspection. Readable private staging copies remain the source of truth for subsequent analysis; the inspector does not replace them with inaccessible original installation paths. Root and Shizuku remain optional, explicitly authorized sources for protected installed files.
+
+Split reconstruction attempts to merge every available installed module with ARSCLib, then validates package identity, version, DEX readability, duplicate class definitions, native-library completeness, APK structure and the final signature. Unresolved package-local DEX type references are retained as diagnostics instead of being treated as an automatic hard failure; optional/on-demand components that were never installed cannot be recovered, so the export receipt warns that related app features may not work. This does not claim universal runtime compatibility for missing modules.
+
+Settings is available from the persistent header button. The bottom bar is reserved for Home, Apps, Analyze and History.
