@@ -89,11 +89,11 @@ The Android installed-split report also asks PackageManager to parse each compon
 
 ## APK-only Android export policy (2026-12)
 
-The Android app's user-facing export path is APK-only. Its APK source validator now reads every ZIP payload to EOF before export/extraction, checks entry sizes, rejects duplicate names, and applies a 100,000-file entry-count ceiling. This catches corrupted compressed payloads that a central-directory-only scan could miss. It is structural ZIP integrity validation, not cryptographic signature verification. Batch archive export and the split-archive output picker have been removed. A successful export writes one `.apk` document per selected application; it does not offer an archive of split components or a batch ZIP.
+The Android app uses a source-aware export policy. A single-APK installation is exported as one `.apk` byte-for-byte. A split installation is exported as one complete `.apks` package in DroidConvert's `droidconvert-apks-v1` format. The package contains `base.apk`, every PackageManager-reported split under `splits/split_<splitName>.apk`, and `droidconvert-manifest.json` with package/version metadata, component paths, sizes, and SHA-256 hashes. The archive itself is SHA-256 read-back verified. The complete set is installed by staging every APK in one Android PackageInstaller session; it is not a universal APK.
 
 - A single installed APK is copied byte-for-byte and SHA-256 verified after writing.
 - An APK Set may be used as an input source only when it contains a genuine `universal.apk`; the extracted APK is validated and copied unchanged.
-- Installed split packages are inspected by `UniversalApkReconstructionEngine` and `InstalledSplitAnalyzer`. The current Android implementation does not claim to rebuild a split-only installation into a universal APK. It reports why the source is insufficient and emits no partial/base-only APK.
+- Installed split packages are inspected by `UniversalApkReconstructionEngine`, `InstalledSplitAnalyzer`, and `SmartBuildEngine`. When every component and split-name mapping passes validation, `CompleteSplitPackageExporter` exports the complete installed set. It does not claim to rebuild a split-only installation into a universal APK and never emits a partial/base-only APK.
 - The original AAB-to-universal Bundletool build is not yet integrated into the Android application. Windows companion support remains separate.
 - The engine deliberately refuses to infer resource merge rules, dynamic-feature fusing, module dependencies, or original bundle configuration from installed APK files alone. AAPT2/Apktool/DEX inspection does not recreate those missing bundle inputs.
 - Legacy split archive import/installation code, where present, is an input/install capability and is not an export format.
@@ -102,3 +102,19 @@ Do not describe split reconstruction, AAB conversion on Android, or runtime comp
 
 
 Current implementation note: The APK export function has a single destination path and no archive-output argument. The installed split action runs reconstruction inspection and does not create a base-only APK.
+
+
+## Smart export and complete split-package fallback (Android 0.4.0)
+
+The Android app now routes installed packages using `SmartBuildEngine`:
+
+- A complete single-APK installation → direct byte-preserving `.apk` export.
+- A complete installed split set → complete `.apks` export through `CompleteSplitPackageExporter`.
+- An incomplete component inventory, missing split-name mapping, unreadable component, invalid manifest, package/version mismatch, or signer mismatch → export is blocked with diagnostics.
+- An installed split set is never represented as a universal APK. The original AAB module graph and bundle-level resource/fusing metadata are not recoverable in general from installed APKs.
+
+The DroidConvert split archive is a documented app-specific container (`droidconvert-apks-v1`), not a claim of byte-for-byte compatibility with Bundletool's internal `.apks` ZIP layout. Its manifest is validated by `ApkPackageInstaller`, which checks every listed component's size and SHA-256 and stages all components in one PackageInstaller session. Android remains responsible for signature enforcement, package compatibility, and user confirmation.
+
+Each source component is structurally validated before packaging. The exporter streams component bytes, calculates SHA-256, checks that source size and modification time did not change during export, and hashes the complete output again after reading it back from the selected document provider. The package manifest is stored as the final ZIP entry; the installer accepts entries in this order and validates the manifest after all component streams have been staged.
+
+Automated routing tests cover direct single APK export, complete split-package fallback, and incomplete inventory rejection. These tests do not replace physical-device installation tests.
