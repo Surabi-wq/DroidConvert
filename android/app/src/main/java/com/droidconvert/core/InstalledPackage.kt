@@ -7,6 +7,7 @@ data class InstalledPackage(
     val versionCode: Long,
     val baseApkPath: String,
     val splitApkPaths: List<String>,
+    val splitApkNames: List<String>,
     val totalSourceBytes: Long,
     val nativeAbis: Set<String>
 ) {
