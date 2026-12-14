@@ -25,7 +25,8 @@ data class ReconstructionReceipt(
     val componentCount: Int, val dexCount: Int, val dexClassCount: Int,
     val dexMethodCount: Int, val dexFieldCount: Int, val crossComponentDependencyCount: Int,
     val nativeLibraries: List<String>,
-    val signerSha256: String
+    val signerSha256: String,
+    val unresolvedPackageTypeReferences: Int = 0
 )
 
 /** Binary split merger using ARSCLib, followed by manifest sanitation, AndroidKeyStore
@@ -76,9 +77,11 @@ object AntiSplitReconstructionEngine {
         require(dexReport.duplicateClassDefinitions.isEmpty()) {
             "Split components define duplicate classes: ${dexReport.duplicateClassDefinitions.take(10).joinToString("; ")}"
         }
-        require(dexReport.unresolvedPackageTypes.isEmpty()) {
-            "Installed split set has unresolved in-package DEX references: ${dexReport.unresolvedPackageTypes.take(10).joinToString(", ")}"
-        }
+        // Keep unresolved in-package references as diagnostics rather than a hard stop.
+        // DEX type references can include optional/on-demand features and reflection-only
+        // names that are not represented by a class_def in the currently installed split set.
+        // The complete available split set is still merged, and APK/package/signature,
+        // DEX integrity, resource and native-library validations below remain mandatory.
         require(dexReport.dexEntryCount > 0 && dexReport.definedClassCount > 0) {
             "No valid DEX classes were found in the installed component set."
         }
@@ -163,7 +166,8 @@ object AntiSplitReconstructionEngine {
         return ReconstructionReceipt(signed, signed.length(), item.packageName, item.versionCode,
             componentFiles.size, dexCount, dexReport.definedClassCount,
             dexReport.declaredMethodCount, dexReport.declaredFieldCount,
-            dexReport.crossComponentDependencies.size, nativePaths.sorted(), sha256(signerCert.encoded))
+            dexReport.crossComponentDependencies.size, nativePaths.sorted(), sha256(signerCert.encoded),
+            dexReport.unresolvedPackageTypes.size)
     }
 
     /**
