@@ -108,45 +108,80 @@ class MainActivity : ComponentActivity() {
         runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
         val control = newExportControl()
         activeExportControl = control
-        showExportProgress("Preparing single APK export…")
+        showExportProgress(if (item.isSplitPackage) "Reconstructing standalone APK…" else "Preparing APK export…")
         worker.execute {
+            var tempDir: File? = null
             try {
-                require(!item.isSplitPackage) {
-                    UniversalApkReconstructionEngine.inspectInstalled(item, this).toUserReport()
-                }
-                val installedSource = File(item.baseApkPath)
-                var shizukuTemporaryCopy: File? = null
-                val exportSource = if (installedSource.isFile && installedSource.canRead()) {
-                    installedSource
+                val summary = if (!item.isSplitPackage) {
+                    val installedSource = File(item.baseApkPath)
+                    var temporaryCopy: File? = null
+                    val source = if (installedSource.isFile && installedSource.canRead()) installedSource else {
+                        val service = ShizukuFileAccessSession.current()
+                            ?: throw SecurityException("Installed APK is not readable. Authorize Shizuku and retry.")
+                        File(cacheDir, "droidconvert-single-${item.packageName.replace('.', '_')}.apk").also {
+                            service.copyFileTo(item.baseApkPath, it) { control.cancelled.get() }
+                            temporaryCopy = it
+                        }
+                    }
+                    try {
+                        val result = ApkExporter.export(source, uri, contentResolver, control)
+                        "Original standalone APK exported · ${formatBytes(result.bytes)} · SHA-256 verified · original signature preserved."
+                    } finally {
+                        temporaryCopy?.delete()
+                    }
                 } else {
+                    require(item.splitApkNames.size == item.splitApkPaths.size) {
+                        "PackageManager did not provide a complete split-name mapping."
+                    }
+                    tempDir = File(cacheDir, "reconstruct-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
+                    require(tempDir!!.mkdirs()) { "Cannot create private reconstruction workspace." }
                     val shizuku = ShizukuFileAccessSession.current()
-                        ?: throw SecurityException("The installed APK path is not readable by DroidConvert. Connect and authorize Shizuku in Settings > System Access Center, then retry.")
-                    val temporary = File(cacheDir, "droidconvert-shizuku-export-${item.packageName.replace('.', '_')}.apk")
-                    shizuku.copyFileTo(item.baseApkPath, temporary) { control.cancelled.get() }
-                    shizukuTemporaryCopy = temporary
-                    temporary
+                    val staged = item.allApkPaths.mapIndexed { index, path ->
+                        control.checkCancelled()
+                        val source = File(path)
+                        if (source.isFile && source.canRead()) source else {
+                            val service = shizuku ?: throw SecurityException(
+                                "Installed component is not readable: ${source.name}. Authorize Shizuku and retry."
+                            )
+                            val name = if (index == 0) "base" else item.splitApkNames[index - 1]
+                            val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            File(tempDir, "source-$index-$safe.apk").also {
+                                service.copyFileTo(path, it) { control.cancelled.get() }
+                            }
+                        }
+                    }
+                    val stagedItem = item.copy(
+                        baseApkPath = staged.first().absolutePath,
+                        splitApkPaths = staged.drop(1).map(File::getAbsolutePath)
+                    )
+                    val analysis = InstalledSplitAnalyzer.analyze(stagedItem, this)
+                    val plan = SmartBuildEngine.planInstalled(stagedItem, analysis)
+                    require(plan.route == SmartBuildRoute.COMPLETE_SPLIT_PACKAGE) {
+                        "${plan.title}\n${plan.explanation}\n\n${analysis.toUserReport()}"
+                    }
+                    val rebuilt = AntiSplitReconstructionEngine.build(
+                        item, staged, this, File(tempDir, "build"), control
+                    )
+                    val exported = ApkExporter.export(rebuilt.output, uri, contentResolver, control)
+                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}."
                 }
-                val result = try {
-                    ApkExporter.export(exportSource, uri, contentResolver, control)
-                } finally {
-                    shizukuTemporaryCopy?.delete()
-                }
-                val summary = "Single APK exported · ${formatBytes(result.bytes)} · SHA-256 read-back verified. Original APK bytes and signature preserved."
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {
                     activeExportControl = null
-                    busy(false, "Export complete")
-                    message("Export complete", summary)
+                    busy(false, "APK export complete")
+                    message("APK export complete", summary)
                 }
             } catch (e: Exception) {
                 val cancelled = e is CancellationException
                 deletePartialDestination(uri)
-                addHistory(outputName, uri.toString(), false, e.message ?: "Export failed.", if (cancelled) "cancelled" else "failed")
+                addHistory(outputName, uri.toString(), false, e.message ?: "APK reconstruction failed.", if (cancelled) "cancelled" else "failed")
                 runOnUiThread {
                     activeExportControl = null
-                    busy(false, if (cancelled) "Export cancelled" else "Export failed")
-                    message(if (cancelled) "Export cancelled" else "Export failed", e.message ?: "Choose another destination.")
+                    busy(false, if (cancelled) "Export cancelled" else "APK reconstruction failed")
+                    message(if (cancelled) "Export cancelled" else "APK reconstruction failed", e.message ?: "The APK could not be validated.")
                 }
+            } finally {
+                tempDir?.deleteRecursively()
             }
         }
     }
@@ -380,31 +415,10 @@ class MainActivity : ComponentActivity() {
             val actions=LinearLayout(this).apply{gravity=Gravity.END}
             actions.addView(button("Details"){showDetails(item)})
             actions.addView(button("Analyze"){analyze(item)})
-            actions.addView(button(if (item.isSplitPackage) "Export options" else "Export APK") {
+            actions.addView(button("Export APK") {
                 selected = item
                 pendingOutputName = packageExportFileName(item)
-                if (item.isSplitPackage) {
-                    AlertDialog.Builder(this)
-                        .setTitle("Export ${item.label}")
-                        .setItems(arrayOf("Check standalone APK feasibility", "Export complete split package (.apks)")) { _, choice ->
-                            if (choice == 0) {
-                                worker.execute {
-                                    val report = runCatching {
-                                        val analysis = UniversalApkReconstructionEngine.inspectInstalled(item, this)
-                                        val plan = SmartBuildEngine.planInstalled(item, analysis)
-                                        "Smart Build decision: ${plan.title}\nRoute: ${plan.route}\nComponents inspected: ${plan.componentCount}\n\n${plan.explanation}\n\n${analysis.toUserReport()}"
-                                    }.getOrElse { "Build analysis failed: ${it.message ?: "unknown error"}" }
-                                    runOnUiThread { message("Standalone APK build assessment", report) }
-                                }
-                            } else {
-                                saveSplitPackage.launch(pendingOutputName)
-                            }
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .show()
-                } else {
-                    savePackage.launch(pendingOutputName)
-                }
+                savePackage.launch(pendingOutputName)
             })
             c.addView(actions); rows.addView(c); rows.addView(space(9))
         }
@@ -417,7 +431,7 @@ class MainActivity : ComponentActivity() {
             .take(64)
             .ifBlank { "Application" }
         val packageId = item.packageName.replace('.', '_')
-        return "${label}.${if (item.isSplitPackage) "apks" else "apk"}"
+        return "${label}.apk"
     }
 
     private fun visiblePackages(): List<InstalledPackage> = apps.filter {
