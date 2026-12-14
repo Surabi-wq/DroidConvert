@@ -128,6 +128,9 @@ class SystemWideFileAccessManager(private val context: Context) {
             ?: throw IllegalStateException("Document provider refused to create the file.")
     }
 
+    fun createDirectory(parent: Uri, displayName: String): Uri =
+        createDocument(parent, DocumentsContract.Document.MIME_TYPE_DIR, displayName)
+
     fun renameDocument(uri: Uri, newName: String, explicitConfirmation: Boolean): Uri {
         require(explicitConfirmation) { "Explicit user confirmation is required before rename." }
         require(hasPersistedWrite(uri)) { "A persisted write grant is required." }
