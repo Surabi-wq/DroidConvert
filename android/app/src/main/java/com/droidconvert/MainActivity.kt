@@ -513,6 +513,9 @@ class MainActivity : ComponentActivity() {
     }
     private fun settingsPage() {
         heading("Settings","Preferences and capability information.")
+        action("System Access Center","Inspect SAF, all-files access, Shizuku, ADB-shell and root capabilities.","Open access center") {
+            startActivity(Intent(this, SystemAccessActivity::class.java))
+        }
         info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
         info("Export verification","Every successful export is one .apk file verified with SHA-256 read-back.","Split installations are analyzed first. DroidConvert will not export an incomplete base APK or create ZIP/APKS alternatives.")
         val inventory = PackageInventory(this)
