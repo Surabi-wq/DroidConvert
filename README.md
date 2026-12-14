@@ -50,3 +50,12 @@ The Android exporter stages every PackageManager-reported base and split APK bef
 Split reconstruction attempts to merge every available installed module with ARSCLib, then validates package identity, version, DEX readability, duplicate class definitions, native-library completeness, APK structure and the final signature. Unresolved package-local DEX type references are retained as diagnostics instead of being treated as an automatic hard failure; optional/on-demand components that were never installed cannot be recovered, so the export receipt warns that related app features may not work. This does not claim universal runtime compatibility for missing modules.
 
 Settings is available from the persistent header button. The bottom bar is reserved for Home, Apps, Analyze and History.
+
+
+## Android 0.8.1 — APK portability audit
+
+For an installed single-APK application, DroidConvert validates the source APK and exports the original signed bytes unchanged. Rebuilding or re-signing a publisher APK without the publisher's key can break signature-bound services, shared UID relationships, privileged platform permissions, updates and OEM integrations.
+
+Before export, the Android app now performs a portability audit covering ZIP/CRC integrity, PackageManager package/version metadata, apksig signature verification, DEX readability, minimum/target SDK, native ABIs, declared device features, shared-library dependencies, source system-app status and signature-protected permissions. The report is included in export history and the success receipt.
+
+This audit identifies likely cross-device blockers; it does not emulate every Android version, vendor framework or hardware combination. A single APK is only portable to devices meeting its minimum SDK, ABI, feature, permission and shared-library requirements. Missing native binaries or OEM platform libraries cannot be generated from the APK. No claim is made that one APK can run on every Android device.
