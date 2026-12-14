@@ -63,11 +63,14 @@ object AntiSplitReconstructionEngine {
             require(mkdirs()) { "Cannot create ARSCLib input directory." }
         }
         copyStreaming(componentFiles.first(), File(stagedDir, "base.apk"), control)
+        val stagedSplitNames = HashSet<String>()
         componentFiles.drop(1).forEachIndexed { index, source ->
             val safeName = item.splitApkNames[index]
                 .replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "split_$index" }
+            require(stagedSplitNames.add(safeName) && safeName != "base") {
+                "Split names collide after safe filename normalization."
+            }
             val target = File(stagedDir, "$safeName.apk")
-            require(target.name != "base.apk") { "Split name collides with base.apk." }
             copyStreaming(source, target, control)
         }
 
@@ -93,6 +96,9 @@ object AntiSplitReconstructionEngine {
             val merged = bundle.mergeModules(true)
             try {
                 sanitizeMergedManifest(merged)
+                // Extract native libraries at install time; APK loading does not
+                // depend on direct-from-APK ZIP alignment for native libraries.
+                merged.setExtractNativeLibs(true)
                 merged.refreshTable()
                 merged.refreshManifest()
                 merged.writeApk(unsigned)
