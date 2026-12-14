@@ -170,7 +170,7 @@ object AntiSplitReconstructionEngine {
                 val element = iterator.next()
                 val name = element.searchAttributeByResourceId(ANDROID_NAME_ID)?.valueAsString
                 val fusedBaseMarker = name == "com.android.dynamic.apk.fused.modules" &&
-                    element.searchAttributeByResourceId(ANDROID_VALUE_ID)?.dataAsString == "base"
+                    element.searchAttributeByResourceId(ANDROID_VALUE_ID)?.valueAsString == "base"
                 if (name == "com.android.vending.splits") {
                     removeSplitResourceEntries(element, module)
                     remove += element
