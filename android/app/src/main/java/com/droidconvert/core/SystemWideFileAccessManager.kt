@@ -43,7 +43,9 @@ class SystemWideFileAccessManager(private val context: Context) {
     fun listTree(uri: Uri): List<StorageEntry> = listChildren(uri, uri)
 
     fun listChildren(treeUri: Uri, parentDocumentUri: Uri): List<StorageEntry> {
-        val documentId = DocumentsContract.getDocumentId(parentDocumentUri)
+        val documentId = if (DocumentsContract.isTreeUri(parentDocumentUri))
+            DocumentsContract.getTreeDocumentId(parentDocumentUri)
+        else DocumentsContract.getDocumentId(parentDocumentUri)
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
         val result = mutableListOf<StorageEntry>()
         resolver.query(childrenUri, arrayOf(
@@ -58,7 +60,7 @@ class SystemWideFileAccessManager(private val context: Context) {
                 val name = cursor.getString(1) ?: "(unnamed)"
                 val mime = cursor.getString(2) ?: "application/octet-stream"
                 result += StorageEntry(
-                    DocumentsContract.buildDocumentUriUsingTree(uri, id), name, mime,
+                    DocumentsContract.buildDocumentUriUsingTree(treeUri, id), name, mime,
                     cursor.longOrNull(3), cursor.longOrNull(4),
                     mime == DocumentsContract.Document.MIME_TYPE_DIR
                 )
