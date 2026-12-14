@@ -386,7 +386,7 @@ class MainActivity : ComponentActivity() {
                 if (item.isSplitPackage) {
                     AlertDialog.Builder(this)
                         .setTitle("Export ${item.label}")
-                        .setItems(arrayOf("Build standalone APK · check feasibility", "Export complete split package (.apks)")) { _, choice ->
+                        .setItems(arrayOf("Check standalone APK feasibility", "Export complete split package (.apks)")) { _, choice ->
                             if (choice == 0) {
                                 worker.execute {
                                     val report = runCatching {
