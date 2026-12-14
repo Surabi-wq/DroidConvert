@@ -49,6 +49,12 @@ class MainActivity : ComponentActivity() {
         exportSelectedPackage(uri, item, pendingOutputName)
     }
 
+    private val saveSplitPackage = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val item = selected
+        if (uri == null || item == null) { busy(false, "Split package export cancelled"); return@registerForActivityResult }
+        exportCompleteSplitPackage(uri, item, pendingOutputName)
+    }
+
     private val importSplitPackage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
         runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -141,6 +147,71 @@ class MainActivity : ComponentActivity() {
                     busy(false, if (cancelled) "Export cancelled" else "Export failed")
                     message(if (cancelled) "Export cancelled" else "Export failed", e.message ?: "Choose another destination.")
                 }
+            }
+        }
+    }
+
+    /** Exports the complete installed base + split set without modifying component APKs. */
+    private fun exportCompleteSplitPackage(uri: android.net.Uri, item: InstalledPackage, outputName: String) {
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        val control = newExportControl()
+        activeExportControl = control
+        showExportProgress("Inspecting every installed APK component…")
+        worker.execute {
+            var tempDir: File? = null
+            try {
+                require(item.isSplitPackage) { "Complete split-package export is only for split installations." }
+                require(item.splitApkNames.size == item.splitApkPaths.size) {
+                    "PackageManager did not provide a complete split-name mapping. Refresh the application inventory and retry."
+                }
+                tempDir = File(cacheDir, "split-export-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
+                require(tempDir.mkdirs()) { "Could not create private temporary export directory." }
+                val shizuku = ShizukuFileAccessSession.current()
+                val staged = item.allApkPaths.mapIndexed { index, path ->
+                    control.checkCancelled()
+                    val source = File(path)
+                    if (source.isFile && source.canRead()) source
+                    else {
+                        val service = shizuku ?: throw SecurityException(
+                            "Installed component is not readable by the app process: ${source.name}. Connect and authorize Shizuku, then retry."
+                        )
+                        val target = File(tempDir, "component-$index.apk")
+                        service.copyFileTo(path, target) { control.cancelled.get() }
+                        target
+                    }
+                }
+                val stagedItem = item.copy(
+                    baseApkPath = staged.first().absolutePath,
+                    splitApkPaths = staged.drop(1).map(File::getAbsolutePath)
+                )
+                val analysis = InstalledSplitAnalyzer.analyze(stagedItem, this)
+                require(analysis.components.size == staged.size) {
+                    analysis.toUserReport() + "\n\nExport stopped: not every installed component could be inspected."
+                }
+                require(analysis.missingComponents.isEmpty()) {
+                    analysis.toUserReport() + "\n\nExport stopped: component integrity or package metadata checks failed."
+                }
+                val receipt = CompleteSplitPackageExporter.export(
+                    item, staged, uri, contentResolver, control
+                )
+                val summary = "Complete split package exported · ${receipt.componentCount} APK components · ${formatBytes(receipt.componentBytes)} component data · ${formatBytes(receipt.bytes)} archive · package ${receipt.packageName} · version ${receipt.versionCode} · SHA-256 read-back verified. This is an installable split package, not a universal APK."
+                addHistory(outputName, uri.toString(), true, summary)
+                runOnUiThread {
+                    activeExportControl = null
+                    busy(false, "Complete split package export complete")
+                    message("Complete split package exported", summary + "\n\nUse Export history → Install complete APK set. Android Package Installer will stage every component in one session.")
+                }
+            } catch (error: Exception) {
+                val cancelled = error is CancellationException
+                deletePartialDestination(uri)
+                addHistory(outputName, uri.toString(), false, error.message ?: "Split package export failed.", if (cancelled) "cancelled" else "failed")
+                runOnUiThread {
+                    activeExportControl = null
+                    busy(false, if (cancelled) "Split package export cancelled" else "Split package export failed")
+                    message("Complete split package export failed", error.message ?: "The complete component set could not be verified.")
+                }
+            } finally {
+                tempDir?.deleteRecursively()
             }
         }
     }
@@ -259,7 +330,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun appPage() {
         heading("Installed applications","${apps.size} packages detected on this device.")
-        info("APK-only export","Every successful export produces exactly one .apk file.","Single-APK installations are copied byte-for-byte. Split installations are inspected for reconstruction feasibility; no ZIP/APKS fallback is generated.")
+        info("Smart package export","DroidConvert selects an output compatible with the installed package layout.","Single APK → original .apk. Split installation → complete .apks package containing base + all reported splits. Universal APK is only extracted from a genuine universal.apk or built from the original AAB on the desktop companion.")
         val search=EditText(this).apply {
             hint="Search app name or package ID"; setSingleLine(true); textSize=14f; setTextColor(ink); setHintTextColor(muted)
             setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface,13,stroke); setText(query)
@@ -308,15 +379,25 @@ class MainActivity : ComponentActivity() {
             val actions=LinearLayout(this).apply{gravity=Gravity.END}
             actions.addView(button("Details"){showDetails(item)})
             actions.addView(button("Analyze"){analyze(item)})
-            actions.addView(button(if (item.isSplitPackage) "Build standalone APK" else "Export APK") {
+            actions.addView(button(if (item.isSplitPackage) "Export options" else "Export APK") {
                 selected = item
                 pendingOutputName = packageExportFileName(item)
                 if (item.isSplitPackage) {
-                    worker.execute {
-                        val report = runCatching { UniversalApkReconstructionEngine.inspectInstalled(item, this).toUserReport() }
-                            .getOrElse { "Reconstruction analysis failed: ${it.message ?: "unknown error"}" }
-                        runOnUiThread { message("Standalone APK reconstruction", report) }
-                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Export ${item.label}")
+                        .setItems(arrayOf("Build standalone APK · check feasibility", "Export complete split package (.apks)")) { _, choice ->
+                            if (choice == 0) {
+                                worker.execute {
+                                    val report = runCatching { UniversalApkReconstructionEngine.inspectInstalled(item, this).toUserReport() }
+                                        .getOrElse { "Build analysis failed: ${it.message ?: "unknown error"}" }
+                                    runOnUiThread { message("Standalone APK build assessment", report) }
+                                }
+                            } else {
+                                saveSplitPackage.launch(pendingOutputName)
+                            }
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
                 } else {
                     savePackage.launch(pendingOutputName)
                 }
@@ -332,7 +413,7 @@ class MainActivity : ComponentActivity() {
             .take(64)
             .ifBlank { "Application" }
         val packageId = item.packageName.replace('.', '_')
-        return "${label}.apk"
+        return "${label}.${if (item.isSplitPackage) "apks" else "apk"}"
     }
 
     private fun visiblePackages(): List<InstalledPackage> = apps.filter {
@@ -533,14 +614,14 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, SystemAccessActivity::class.java))
         }
         info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
-        info("Export verification","Every successful export is one .apk file verified with SHA-256 read-back.","Split installations are analyzed first. DroidConvert will not export an incomplete base APK or create ZIP/APKS alternatives.")
+        info("Export verification","Every output is integrity-checked and read back after writing.","Single APKs preserve original bytes and signature. Split installations are exported as one complete .apks container with a component manifest and SHA-256 verification; Android PackageInstaller installs all components together.")
         val inventory = PackageInventory(this)
         val visibility = if (inventory.hasBroadPackageVisibility()) "Broad package visibility available" else "Limited to packages visible through Android queries"
         info("Package inventory access",visibility,"On Android 11+, complete inventory requires QUERY_ALL_PACKAGES. Google Play requires an approved Permissions Declaration for eligible core use cases; the launcher-query fallback cannot show every installed package.")
         val installPermission = if (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) "Allowed by Android" else "Not allowed yet"
         info("Package installation permission",installPermission,"Enable Allow from this source in Android Settings before using Install package. Android always controls the final confirmation and compatibility checks.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
-        info("Version","DroidConvert 0.3.0","Standalone APK reconstruction is attempted only when source metadata is sufficient. Installed split APKs do not contain the original AAB build graph, so unsupported reconstructions are rejected with a technical report.")
+        info("Version","DroidConvert 0.4.0","Smart export preserves original single APKs and exports complete installed split sets. Universal APK builds require an original AAB or a prebuilt universal.apk; split-only installs are not falsely merged.")
     }
     private fun scan() {
         busy(true,"Scanning installed applications…")
