@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
                         item, staged, this, File(tempDir, "build"), control
                     )
                     val exported = ApkExporter.export(rebuilt.output, uri, contentResolver, control)
-                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.dexClassCount} DEX classes · ${rebuilt.dexMethodCount} methods · ${rebuilt.dexFieldCount} fields · ${rebuilt.crossComponentDependencyCount} cross-split class links · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}."
+                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.dexClassCount} DEX classes · ${rebuilt.dexMethodCount} methods · ${rebuilt.dexFieldCount} fields · ${rebuilt.crossComponentDependencyCount} cross-split class links · ${rebuilt.unresolvedPackageTypeReferences} unresolved in-package references recorded · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}.
                 }
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {
@@ -132,13 +132,20 @@ class MainActivity : ComponentActivity() {
                 val cancelled = e is CancellationException
                 deletePartialDestination(uri)
                 val failureMessage = if (cancelled) "Ekspor dibatalkan. Berkas sementara sudah dibersihkan." else friendlyExportFailure(e)
-                addHistory(outputName, uri.toString(), false, failureMessage, if (cancelled) "cancelled" else "failed")
+                val technicalDetails = generateSequence(e as Throwable) { it.cause }
+                    .map { "${it.javaClass.simpleName}: ${it.message.orEmpty()}" }
+                    .distinct()
+                    .take(5)
+                    .joinToString("\n")
+                val recordedFailure = if (cancelled) failureMessage else failureMessage + "\nRincian teknis:\n" + technicalDetails
+                addHistory(outputName, uri.toString(), false, recordedFailure, if (cancelled) "cancelled" else "failed")
                 runOnUiThread {
                     activeExportControl = null
                     busy(false, if (cancelled) "Export cancelled" else "Standalone APK reconstruction failed")
                     message(
                         if (cancelled) "Export cancelled" else "APK tunggal tidak dapat dibuat",
-                        failureMessage + "\n\nTidak ada arsip, berkas split, atau APK kosong yang diberikan. Aplikasi asli tetap tidak berubah."
+                        failureMessage + (if (cancelled) "" else "\n\nRincian teknis:\n" + technicalDetails) +
+                            "\n\nTidak ada arsip, berkas split, atau APK kosong yang diberikan. Aplikasi asli tetap tidak berubah."
                     )
                 }
             } finally {
@@ -158,7 +165,13 @@ class MainActivity : ComponentActivity() {
         brand.addView(text("DroidConvert",21f,true,ink))
         brand.addView(text("APK WORKSPACE",10f,true,muted))
         header.addView(brand, LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(text("DC",14f,true,Color.WHITE).apply { gravity=Gravity.CENTER; background=shape(accent,12); setPadding(dp(12),dp(9),dp(12),dp(9)) })
+        header.addView(Button(this).apply {
+            text = "⚙ Settings"
+            textSize = 12f
+            isAllCaps = false
+            contentDescription = "Open Settings"
+            setOnClickListener { current = "Settings"; render() }
+        }, LinearLayout.LayoutParams(-2, dp(44)))
         root.addView(header)
         progress = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { visibility=View.GONE; isIndeterminate=true }
         root.addView(progress,LinearLayout.LayoutParams(-1,dp(3)))
@@ -206,7 +219,7 @@ class MainActivity : ComponentActivity() {
 
     private fun navigation() = LinearLayout(this).apply {
         gravity=Gravity.CENTER; setPadding(dp(4),dp(5),dp(4),dp(5)); setBackgroundColor(surface)
-        listOf("Home","Apps","Analyze","History","Settings").forEach { name ->
+        listOf("Home","Apps","Analyze","History").forEach { name ->
             addView(Button(this@MainActivity).apply {
                 text=name; textSize=11f; isAllCaps=false; minHeight=dp(48); isSelected=current==name; contentDescription="$name tab"
                 setTextColor(if(current==name) accent else muted); setBackgroundColor(Color.TRANSPARENT)
