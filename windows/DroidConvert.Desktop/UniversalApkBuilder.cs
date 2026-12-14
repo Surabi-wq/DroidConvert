@@ -48,27 +48,103 @@ internal static class UniversalApkBuilder
         }
     }
 
-    private static void ValidateApkContainer(string apkPath)
+    private static string ValidateApkContainer(string apkPath)
     {
         using var apk = ZipFile.OpenRead(apkPath);
+        if (apk.Entries.Count == 0 || apk.Entries.Count > 100_000)
+            throw new InvalidDataException("APK validation failed: ZIP entry count is empty or exceeds the 100,000-entry safety limit.");
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        long expandedBytes = 0;
+        var buffer = new byte[128 * 1024];
+        foreach (var entry in apk.Entries)
+        {
+            if (!names.Add(entry.FullName))
+                throw new InvalidDataException("APK validation failed: duplicate ZIP entry " + entry.FullName);
+            if (entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
+            using var stream = entry.Open();
+            long entryBytes = 0;
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                entryBytes += read;
+                expandedBytes += read;
+                if (expandedBytes > 4L * 1024 * 1024 * 1024)
+                    throw new InvalidDataException("APK validation failed: expanded payload exceeds the 4 GiB safety limit.");
+            }
+            if (entry.Length >= 0 && entryBytes != entry.Length)
+                throw new InvalidDataException("APK validation failed: ZIP entry size mismatch for " + entry.FullName);
+        }
+
         if (apk.GetEntry("AndroidManifest.xml") is null)
             throw new InvalidDataException("APK validation failed: AndroidManifest.xml is missing.");
-        if (!apk.Entries.Any(entry => System.Text.RegularExpressions.Regex.IsMatch(
-                entry.FullName, @"(^|/)classes(\d*)\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+        var dexCount = apk.Entries.Count(entry => System.Text.RegularExpressions.Regex.IsMatch(
+            entry.FullName, @"(^|/)classes(\\d*)\\.dex$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        if (dexCount == 0)
             throw new InvalidDataException("APK validation failed: no DEX bytecode was found.");
-        var nativeLibraries = apk.Entries
+
+        var hasResourceTable = apk.GetEntry("resources.arsc") is not null;
+        var abis = apk.Entries
             .Where(entry => entry.FullName.StartsWith("lib/", StringComparison.OrdinalIgnoreCase) &&
                             entry.FullName.EndsWith(".so", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        var abis = nativeLibraries
             .Select(entry => entry.FullName.Split('/').ElementAtOrDefault(1))
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(value => value)
             .ToList();
-        // Native libraries are optional for Java/Kotlin-only applications. If present,
-        // preserve and report every ABI directory found in the universal APK.
-        _ = abis;
+        return $"APK structure verified · {dexCount} DEX file(s) · resources.arsc {(hasResourceTable ? "present" : "not present")} · native ABIs {(abis.Count == 0 ? "none (valid for Java/Kotlin-only apps)" : string.Join(", ", abis))}.";
+    }
+
+    private static string FindAaptExecutable()
+    {
+        var sdkRoots = new[]
+        {
+            Environment.GetEnvironmentVariable("ANDROID_SDK_ROOT"),
+            Environment.GetEnvironmentVariable("ANDROID_HOME"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Android", "Sdk")
+        }.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var root in sdkRoots)
+        {
+            var buildTools = Path.Combine(root!, "build-tools");
+            if (!Directory.Exists(buildTools)) continue;
+            foreach (var version in Directory.GetDirectories(buildTools).OrderByDescending(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                var executable = Path.Combine(version, OperatingSystem.IsWindows() ? "aapt.exe" : "aapt");
+                if (File.Exists(executable)) return executable;
+            }
+        }
+        throw new FileNotFoundException("Android package metadata validation requires aapt from Android SDK Build-Tools. Install Build-Tools and set ANDROID_SDK_ROOT or ANDROID_HOME.");
+    }
+
+    private static async Task<string> ReadAndroidPackageMetadataAsync(string apkPath, CancellationToken cancellationToken)
+    {
+        var start = new ProcessStartInfo
+        {
+            FileName = FindAaptExecutable(),
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        start.ArgumentList.Add("dump");
+        start.ArgumentList.Add("badging");
+        start.ArgumentList.Add(Path.GetFullPath(apkPath));
+        using var process = new Process { StartInfo = start };
+        if (!process.Start()) throw new InvalidOperationException("Could not start Android aapt.");
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        try { await process.WaitForExitAsync(cancellationToken); }
+        catch (OperationCanceledException) { try { process.Kill(true); } catch { } throw; }
+        var stdout = await stdoutTask;
+        var stderr = await stderrTask;
+        if (process.ExitCode != 0)
+            throw new InvalidDataException("aapt could not parse generated APK metadata: " + (string.IsNullOrWhiteSpace(stderr) ? stdout : stderr).Trim());
+        var package = System.Text.RegularExpressions.Regex.Match(stdout,
+            @"^package: name='(?<name>[^']+)' versionCode='(?<version>[^']+)'", System.Text.RegularExpressions.RegexOptions.Multiline);
+        if (!package.Success)
+            throw new InvalidDataException("aapt did not return a valid package name and version code.");
+        return $"Package {package.Groups["name"].Value} · versionCode {package.Groups["version"].Value}.";
     }
 
     private static string FindApkSignerJar()
