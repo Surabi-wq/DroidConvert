@@ -57,6 +57,7 @@ object AntiSplitReconstructionEngine {
         }
         require(signerSets.distinct().size == 1) { "Installed components have inconsistent signing certificates." }
 
+        validateDuplicatePaths(componentFiles)
         val stagedDir = File(workspace, "arsclib-input").apply {
             deleteRecursively()
             require(mkdirs()) { "Cannot create ARSCLib input directory." }
@@ -157,9 +158,64 @@ object AntiSplitReconstructionEngine {
     private fun verifyMergedContents(inputs: List<File>, output: File) {
         val expectedDexCount = inputs.sumOf { countDexFiles(it) }
         val actualDexCount = countDexFiles(output)
-        require(actualDexCount >= expectedDexCount) { "DEX merge is incomplete: expected at least $expectedDexCount DEX files, found $actualDexCount." }
+        require(actualDexCount >= expectedDexCount) {
+            "DEX merge is incomplete: expected at least $expectedDexCount DEX files, found $actualDexCount."
+        }
         val missing = listNativeLibraries(inputs) - listNativeLibraries(listOf(output))
         require(missing.isEmpty()) { "Native library merge incomplete: ${missing.joinToString()}." }
+        val expectsResourceTable = inputs.any { file ->
+            ZipFile(file).use { it.getEntry("resources.arsc") != null }
+        }
+        if (expectsResourceTable) {
+            require(ZipFile(output).use { it.getEntry("resources.arsc") != null }) {
+                "Merged APK lost resources.arsc."
+            }
+        }
+    }
+
+    /** Non-structural duplicate paths are accepted only when byte-identical. */
+    private fun validateDuplicatePaths(inputs: List<File>) {
+        val seen = HashMap<String, Pair<File, String>>()
+        val dexPattern = Regex("classes(\\d*)\\.dex")
+        inputs.forEach { file ->
+            ZipFile(file).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory) continue
+                    val path = entry.name
+                    val previous = seen[path]
+                    if (previous == null) {
+                        seen[path] = file to path
+                    } else if (path == "AndroidManifest.xml" || path == "resources.arsc" ||
+                        dexPattern.matches(path) || path.startsWith("META-INF/")) {
+                        // These entries are merged structurally or replaced during APK signing.
+                    } else {
+                        val oldHash = hashEntry(previous.first, previous.second)
+                        val newHash = hashEntry(file, path)
+                        require(oldHash == newHash) {
+                            "Conflicting duplicate APK entry '$path' in ${previous.first.name} and ${file.name}; refusing to discard either payload."
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun hashEntry(file: File, path: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        ZipFile(file).use { zip ->
+            val entry = zip.getEntry(path) ?: error("Missing ZIP entry $path in ${file.name}.")
+            zip.getInputStream(entry).use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+        }
+        return digest.digest().toHex()
     }
 
     private fun sign(input: File, output: File) {
