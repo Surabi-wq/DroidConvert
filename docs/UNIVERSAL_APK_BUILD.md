@@ -64,6 +64,7 @@ There is no generally reliable Android SDK Build Tools command that reverses arb
 
 Automated checks performed by this builder:
 - APK ZIP container opens successfully.
+- Every non-directory ZIP entry is fully streamed and decompressed, allowing CRC/decompression errors and entry-size mismatches to be detected; duplicate entry names and excessive entry counts are rejected.
 - Binary `AndroidManifest.xml` exists.
 - At least one DEX file exists.
 - Android SDK `apksigner verify --verbose --print-certs` succeeds.
@@ -88,7 +89,7 @@ The Android installed-split report also asks PackageManager to parse each compon
 
 ## APK-only Android export policy (2026-12)
 
-The Android app's user-facing export path is APK-only. Batch archive export and the split-archive output picker have been removed. A successful export writes one `.apk` document per selected application; it does not offer an archive of split components or a batch ZIP.
+The Android app's user-facing export path is APK-only. Its APK source validator now reads every ZIP payload to EOF before export/extraction, checks entry sizes, rejects duplicate names, and applies a 100,000-file entry-count ceiling. This catches corrupted compressed payloads that a central-directory-only scan could miss. It is structural ZIP integrity validation, not cryptographic signature verification. Batch archive export and the split-archive output picker have been removed. A successful export writes one `.apk` document per selected application; it does not offer an archive of split components or a batch ZIP.
 
 - A single installed APK is copied byte-for-byte and SHA-256 verified after writing.
 - An APK Set may be used as an input source only when it contains a genuine `universal.apk`; the extracted APK is validated and copied unchanged.
