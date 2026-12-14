@@ -9,8 +9,10 @@ class SmartBuildEngineTest {
     fun routesSingleApkToBytePreservingDirectExport() {
         val item = InstalledPackage("Single", "com.example.single", "1", 1L,
             "/base.apk", emptyList(), emptyList(), 10L, emptySet())
-        val analysis = InstalledSplitAnalysis("com.example.single", 1L, emptyList(),
-            emptyList(), true, "single APK")
+        val analysis = InstalledSplitAnalysis("com.example.single", 1L, listOf(
+            SplitComponentReport("base.apk", "base", 10L, true, 1, true, 0, emptySet(),
+                "com.example.single", 1L, "abc", "Base APK")
+        ), emptyList(), true, "single APK")
         val plan = SmartBuildEngine.planInstalled(item, analysis)
         assertEquals(SmartBuildRoute.DIRECT_APK_EXPORT, plan.route)
     }
@@ -20,9 +22,9 @@ class SmartBuildEngineTest {
         val item = InstalledPackage("Split", "com.example.split", "1", 2L,
             "/base.apk", listOf("/split.apk"), listOf("config.en"), 20L, emptySet())
         val components = listOf(
-            SplitComponentReport("base.apk", "base", 10, true, 1, true, 0,
+            SplitComponentReport("base.apk", "base", 10L, true, 1, true, 0,
                 emptySet(), "com.example.split", 2L, "abc", "Base APK"),
-            SplitComponentReport("split.apk", "config.en", 10, true, 0, true, 0,
+            SplitComponentReport("split.apk", "config.en", 10L, true, 0, true, 0,
                 emptySet(), "com.example.split", 2L, "abc", "Language configuration split")
         )
         val analysis = InstalledSplitAnalysis("com.example.split", 2L, components,
