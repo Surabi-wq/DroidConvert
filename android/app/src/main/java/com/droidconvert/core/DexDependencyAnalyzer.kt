@@ -5,6 +5,7 @@ import com.reandroid.dex.model.DexFile
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.concurrent.CancellationException
 
 data class DexComponentDependency(
     val sourceComponent: String,
@@ -29,8 +30,7 @@ data class DexDependencyReport(
  * decompiler: it never rewrites DEX bytecode.
  */
 object DexDependencyAnalyzer {
-    fun analyze(componentFiles: List<File>, packageName: String): DexDependencyReport {
-        val definitionsByComponent = linkedMapOf<String, MutableSet<String>>()
+    fun analyze(componentFiles: List<File>, packageName: String, control: ExportControl? = null): DexDependencyReport {
         val referencesByComponent = linkedMapOf<String, MutableSet<String>>()
         val ownersByType = linkedMapOf<String, MutableSet<String>>()
         val warnings = mutableListOf<String>()
@@ -40,8 +40,8 @@ object DexDependencyAnalyzer {
         var fieldCount = 0
 
         componentFiles.forEachIndexed { componentIndex, file ->
+            control?.checkCancelled()
             val componentId = componentIndex.toString() + ":" + file.name
-            val definitions = definitionsByComponent.getOrPut(componentId) { linkedSetOf() }
             val references = referencesByComponent.getOrPut(componentId) { linkedSetOf() }
             try {
                 ZipFile(file).use { zip ->
@@ -55,6 +55,7 @@ object DexDependencyAnalyzer {
                     }
                     entries.sortBy { dexNumber(it.name) }
                     entries.forEach { entry ->
+                        control?.checkCancelled()
                         try {
                             zip.getInputStream(entry).use { input ->
                                 DexFile.read(input).use { dex ->
@@ -63,8 +64,8 @@ object DexDependencyAnalyzer {
                                         val classes = layout.iterator()
                                         while (classes.hasNext()) {
                                             val dexClass = classes.next()
+                                            control?.checkCancelled()
                                             val descriptor = dexClass.key.typeName
-                                            definitions += descriptor
                                             ownersByType.getOrPut(descriptor) { linkedSetOf() } += componentId
                                             classCount++
                                             methodCount += dexClass.getDeclaredMethods().asSequence().count()
@@ -77,12 +78,16 @@ object DexDependencyAnalyzer {
                                     }
                                 }
                             }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         } catch (error: Exception) {
                             warnings += componentId + "!" + entry.name + ": " +
                                 (error.message ?: error.javaClass.simpleName)
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 warnings += componentId + ": cannot read APK ZIP: " +
                     (error.message ?: error.javaClass.simpleName)

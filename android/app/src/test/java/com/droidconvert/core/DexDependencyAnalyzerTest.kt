@@ -2,6 +2,7 @@ package com.droidconvert.core
 
 import com.reandroid.dex.common.AccessFlag
 import com.reandroid.dex.key.TypeKey
+import com.reandroid.dex.key.FieldKey
 import com.reandroid.dex.model.DexFile
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -30,6 +31,29 @@ class DexDependencyAnalyzerTest {
     }
 
     @Test
+    fun buildsCrossSplitClassDependencyEdges() {
+        val dir = Files.createTempDirectory("droidconvert-dex-edges").toFile()
+        try {
+            val base = File(dir, "base.apk")
+            val feature = File(dir, "split_feature.apk")
+            writeApkWithDex(base, "Lcom/example/app/Shared;")
+            writeApkWithDex(
+                feature,
+                "Lcom/example/app/Feature;",
+                "Lcom/example/app/Feature;->shared:Lcom/example/app/Shared;"
+            )
+            val report = DexDependencyAnalyzer.analyze(listOf(base, feature), "com.example.app")
+            assertTrue(report.crossComponentDependencies.any {
+                it.sourceComponent == "split_feature.apk" &&
+                    it.targetComponent == "base.apk" &&
+                    it.referencedClassCount > 0
+            })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun detectsDuplicateClassDefinitionsAcrossSplitComponents() {
         val dir = Files.createTempDirectory("droidconvert-dex-duplicates").toFile()
         try {
@@ -46,12 +70,13 @@ class DexDependencyAnalyzerTest {
         }
     }
 
-    private fun writeApkWithDex(apk: File, classDescriptor: String) {
+    private fun writeApkWithDex(apk: File, classDescriptor: String, fieldDescriptor: String? = null) {
         val dex = DexFile.createDefault()
         try {
             val clazz = dex.getOrCreateFirst().getOrCreateClass(TypeKey(classDescriptor))
             clazz.addAccessFlag(AccessFlag.PUBLIC)
             clazz.setSuperClass(TypeKey.OBJECT)
+            if (fieldDescriptor != null) clazz.getOrCreateStaticField(FieldKey.parse(fieldDescriptor))
             dex.clearUnused()
             dex.clearEmptySections()
             dex.refreshFull()

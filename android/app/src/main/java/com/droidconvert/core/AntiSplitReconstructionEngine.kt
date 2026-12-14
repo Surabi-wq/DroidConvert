@@ -23,7 +23,8 @@ import javax.security.auth.x500.X500Principal
 data class ReconstructionReceipt(
     val output: File, val bytes: Long, val packageName: String, val versionCode: Long,
     val componentCount: Int, val dexCount: Int, val dexClassCount: Int,
-    val crossComponentDependencyCount: Int, val nativeLibraries: List<String>,
+    val dexMethodCount: Int, val dexFieldCount: Int, val crossComponentDependencyCount: Int,
+    val nativeLibraries: List<String>,
     val signerSha256: String
 )
 
@@ -61,7 +62,7 @@ object AntiSplitReconstructionEngine {
         }
         require(signerSets.distinct().size == 1) { "Installed components have inconsistent signing certificates." }
 
-        val dexReport = DexDependencyAnalyzer.analyze(componentFiles, item.packageName)
+        val dexReport = DexDependencyAnalyzer.analyze(componentFiles, item.packageName, control)
         require(dexReport.warnings.isEmpty()) {
             "DEX structural analysis failed: ${dexReport.warnings.take(5).joinToString("; ")}"
         }
@@ -154,6 +155,7 @@ object AntiSplitReconstructionEngine {
         stagedDir.deleteRecursively()
         return ReconstructionReceipt(signed, signed.length(), item.packageName, item.versionCode,
             componentFiles.size, dexCount, dexReport.definedClassCount,
+            dexReport.declaredMethodCount, dexReport.declaredFieldCount,
             dexReport.crossComponentDependencies.size, nativePaths.sorted(), sha256(signerCert.encoded))
     }
 
