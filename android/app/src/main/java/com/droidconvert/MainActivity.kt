@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                     item.splitApkPaths.forEachIndexed { index, path ->
                         val splitName = item.splitApkNames[index]
                         require(splitName.matches(Regex("[A-Za-z0-9._-]{1,100}"))) { "Android returned an invalid split name: $splitName" }
-                        inputs += ApkArchiveInput("split_\${splitName}", File(path))
+                        inputs += ApkArchiveInput("split_${splitName}", File(path))
                     }
                     val receipt = contentResolver.openOutputStream(uri)?.use { output ->
                         ApksArchiveBuilder.write(inputs, output, control)
@@ -84,11 +84,11 @@ class MainActivity : ComponentActivity() {
                     } ?: error("Unable to read back the exported APK set")
                     check(verified.verifiedComponents == inputs.size) { "APK set verification found missing components." }
                     check(verified.verifiedBytes == receipt.bytesWritten) { "APK set verification found a size mismatch." }
-                    "Complete package set exported: \${verified.verifiedComponents} APK components · \${formatBytes(verified.verifiedBytes)} · SHA-256 verified. Use “Install complete APK set” in DroidConvert export history; Android does not install .apks archives by opening them as if they were a single .apk."
+                    "Complete package set exported: ${verified.verifiedComponents} APK components · ${formatBytes(verified.verifiedBytes)} · SHA-256 verified. Use “Install complete APK set” in DroidConvert export history; Android does not install .apks archives by opening them as if they were a single .apk."
                 } else {
                     require(!item.isSplitPackage) { "This app requires split components. Export it as a complete .apks package set instead of an incomplete base.apk." }
                     val result = ApkExporter.export(File(item.baseApkPath), uri, contentResolver, control)
-                    "Single APK exported · \${formatBytes(result.bytes)} · SHA-256 read-back verified. The original APK bytes and signature were preserved."
+                    "Single APK exported · ${formatBytes(result.bytes)} · SHA-256 read-back verified. The original APK bytes and signature were preserved."
                 }
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {
