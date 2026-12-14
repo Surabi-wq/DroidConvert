@@ -108,8 +108,38 @@ object ApkPortabilityAnalyzer {
         if (sharedLibraries.isNotEmpty()) {
             warnings += "The installed app reports shared-library dependencies. Those libraries may not exist on another manufacturer's device."
         }
-        if (((parsed.applicationInfo?.flags ?: 0) and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) {
-            warnings += "This package is installed as a system app on the source device; another device may not provide its privileged platform integration."
+        val installedAppInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.packageManager.getApplicationInfo(
+                    installed.packageName, PackageManager.ApplicationInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getApplicationInfo(installed.packageName, 0)
+            }
+        }.getOrNull()
+        if (((installedAppInfo?.flags ?: 0) and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) {
+            warnings += "This package is a system app on the source device; another device may not provide its privileged platform integration."
+        }
+        val signaturePermissions = parsed.requestedPermissions.orEmpty().filter { permission ->
+            runCatching {
+                val info = if (Build.VERSION.SDK_INT >= 33) {
+                    context.packageManager.getPermissionInfo(
+                        permission, PackageManager.PermissionInfoFlags.of(0)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPermissionInfo(permission, 0)
+                }
+                (info.protectionLevel and android.content.pm.PermissionInfo.PROTECTION_MASK_BASE) ==
+                    android.content.pm.PermissionInfo.PROTECTION_SIGNATURE
+            }.getOrDefault(false)
+        }
+        if (signaturePermissions.isNotEmpty()) {
+            warnings += "The APK requests signature-protected platform permissions: ${signaturePermissions.joinToString()}. Other devices will not grant these to an APK signed with a different certificate."
+        }
+        if (!installed.sharedLibraryFiles.isNullOrEmpty()) {
+            warnings += "The installed app reports shared-library dependencies. Those libraries may not exist on another manufacturer's device."
         }
         val dexReport = DexDependencyAnalyzer.analyze(listOf(file), installed.packageName)
         require(dexReport.warnings.isEmpty()) {
