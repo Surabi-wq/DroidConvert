@@ -473,11 +473,20 @@ class MainActivity : ComponentActivity() {
             append("\nPackage: ").append(item.packageName)
             append("\nVersion: ").append(item.versionName ?: "Unknown")
             append("\nVersion code: ").append(item.versionCode)
+            append("\nFirst installed: ").append(if (item.firstInstallTime > 0L) java.util.Date(item.firstInstallTime).toString() else "Not reported")
+            append("\nLast updated: ").append(if (item.lastUpdateTime > 0L) java.util.Date(item.lastUpdateTime).toString() else "Not reported")
+            append("\nMinimum SDK: ").append(item.minSdkVersion?.toString() ?: "Not reported")
+            append("\nTarget SDK: ").append(item.targetSdkVersion?.toString() ?: "Not reported")
+            append("\nNative library directory: ").append(item.nativeLibraryDir ?: "Not reported")
+            append("\nShared libraries: ").append(item.sharedLibraryFiles.ifEmpty { listOf("None reported") }.joinToString(", "))
             append("\nPackage layout: ").append(if (item.isSplitPackage) "Base + ${item.splitApkPaths.size} split APK(s)" else "Single APK")
             append("\nTotal source size: ").append(formatBytes(item.totalSourceBytes))
             append("\n\nBase APK\n").append(item.baseApkPath)
             append("\n\nSplit components\n").append(splitDetails)
-            if (item.isSplitPackage) append("\n\nExport format\nComplete .apks archive containing the base APK and all split components. Use DroidConvert history to install the complete set.")
+            if (item.inventoryWarnings.isNotEmpty()) {
+                append("\n\nInventory warnings\n").append(item.inventoryWarnings.joinToString("\n"))
+            }
+            if (item.isSplitPackage) append("\n\nExport format\nDroidConvert first attempts a verified standalone reconstruction. If that fails, it offers a complete .apks archive containing the original base and reported split components. Use DroidConvert history to install the entire set.")
             append("\n\nNative ABIs\n").append(item.nativeAbis.sorted().ifEmpty { listOf("No native libraries detected") }.joinToString(", "))
         }
         AlertDialog.Builder(this).setTitle("Application details").setMessage(details)
