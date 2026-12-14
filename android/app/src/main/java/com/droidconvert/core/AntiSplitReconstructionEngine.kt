@@ -198,11 +198,10 @@ object AntiSplitReconstructionEngine {
                 if (name == "com.android.vending.splits") {
                     removeSplitResourceEntries(element, module)
                     remove += element
-                } else if (
-                    name?.startsWith("com.android.vending.") == true ||
-                    name?.startsWith("com.android.stamp.") == true ||
-                    fusedBaseMarker
-                ) {
+                } else if (name in SPLIT_METADATA_NAMES || fusedBaseMarker) {
+                    // Remove only the known Play split-delivery and stamp markers.
+                    // Other com.android.vending metadata (for example billing
+                    // integration metadata) must remain intact.
                     remove += element
                 }
             }
