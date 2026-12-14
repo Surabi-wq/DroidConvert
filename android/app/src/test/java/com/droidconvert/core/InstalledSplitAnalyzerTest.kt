@@ -39,8 +39,8 @@ class InstalledSplitAnalyzerTest {
             assertEquals("Base APK", report.components[0].category)
             assertEquals("ABI configuration split", report.components[1].category)
             assertEquals("Language configuration split", report.components[2].category)
-            assertTrue("A complete, structurally readable split inventory should be eligible for the real merger", report.canProduceUniversalApk)
-            assertTrue(report.limitation.contains("ARSCLib binary reconstruction"))
+            assertFalse("The low-level inventory analyzer does not itself run reconstruction", report.canProduceUniversalApk)
+            assertTrue(report.limitation.contains("original App Bundle module graph"))
         } finally {
             directory.deleteRecursively()
         }
