@@ -144,19 +144,14 @@ jobs:
           script: |
             curl -fsSL -o /tmp/bundletool.jar https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar
             keytool -genkeypair -keystore /tmp/fixture.keystore -storepass fixturepass -keypass fixturepass -alias fixture -dname "CN=DroidConvert Split Fixture" -keyalg RSA -keysize 2048 -validity 10000
-            cat > /tmp/fixture-device.json <<'EOF'
-            {
-              "supportedAbis": ["x86_64"],
-              "supportedLocales": ["fr-FR"],
-              "screenDensity": 420,
-              "sdkVersion": 30
-            }
-            EOF
+            printf '%s\n' '{"supportedAbis":["x86_64"],"supportedLocales":["fr-FR"],"screenDensity":420,"sdkVersion":30}' > /tmp/fixture-device.json
             java -jar /tmp/bundletool.jar build-apks --bundle=android/split-fixture/build/outputs/bundle/release/split-fixture-release.aab --output=/tmp/split-fixture.apks --mode=default --device-spec=/tmp/fixture-device.json --ks=/tmp/fixture.keystore --ks-key-alias=fixture --ks-pass=pass:fixturepass --key-pass=pass:fixturepass --overwrite
             java -jar /tmp/bundletool.jar extract-apks --apks=/tmp/split-fixture.apks --output-dir=/tmp/split-fixture-apks --device-spec=/tmp/fixture-device.json
-            mapfile -t FIXTURE_APKS < <(find /tmp/split-fixture-apks -type f -name '*.apk' | sort)
-            test "${#FIXTURE_APKS[@]}" -gt 1
-            adb install-multiple -r "${FIXTURE_APKS[@]}"
+            FIXTURE_APKS="$(find /tmp/split-fixture-apks -type f -name '*.apk' | sort)"
+            FIXTURE_APK_COUNT="$(printf '%s\n' "$FIXTURE_APKS" | sed '/^$/d' | wc -l)"
+            test "$FIXTURE_APK_COUNT" -gt 1
+            # All generated fixture paths are controlled and contain no spaces.
+            adb install-multiple -r $FIXTURE_APKS
             SPLIT_PATH_COUNT="$(adb shell pm path com.droidconvert.splitfixture | wc -l)"
             test "$SPLIT_PATH_COUNT" -gt 1
             (cd android && gradle connectedAndroidTest)
