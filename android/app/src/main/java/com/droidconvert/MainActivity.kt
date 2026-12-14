@@ -317,16 +317,6 @@ class MainActivity : ComponentActivity() {
         return "${label}.apk"
     }
 
-    private fun packageSplitExportFileName(item: InstalledPackage): String {
-        val label = item.label.trim()
-            .replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
-            .replace(Regex("\\s+"), "_")
-            .trim('_', '.', ' ')
-            .take(64)
-            .ifBlank { "Application" }
-        return "${label}.apks"
-    }
-
     private fun visiblePackages(): List<InstalledPackage> = apps.filter {
         (it.label.contains(query, true) || it.packageName.contains(query, true)) &&
             (packageFilter == "All" || (packageFilter == "Split APK" && it.isSplitPackage) || (packageFilter == "Single APK" && !it.isSplitPackage))
@@ -354,7 +344,7 @@ class MainActivity : ComponentActivity() {
             if (item.inventoryWarnings.isNotEmpty()) {
                 append("\n\nInventory warnings\n").append(item.inventoryWarnings.joinToString("\n"))
             }
-            if (item.isSplitPackage) append("\n\nExport format\nDroidConvert first attempts a verified standalone reconstruction. If that fails, it offers a complete .apks archive containing the original base and reported split components. Use DroidConvert history to install the entire set.")
+            if (item.isSplitPackage) append("\n\nExport format\nDroidConvert attempts to reconstruct one standalone APK from the installed components. The original app is not modified. If reconstruction cannot be validated, no export file is created.")
             append("\n\nNative ABIs\n").append(item.nativeAbis.sorted().ifEmpty { listOf("No native libraries detected") }.joinToString(", "))
         }
         AlertDialog.Builder(this).setTitle("Application details").setMessage(details)
@@ -434,31 +424,6 @@ class MainActivity : ComponentActivity() {
             rows.addView(c); rows.addView(space(9))
         }
     }
-    private fun installSplitArchive(uri: android.net.Uri) {
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            try {
-                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")))
-                message("Allow package installation", "Enable Allow from this source for DroidConvert, then return and choose the .apks file again.")
-            } catch (_: Exception) { message("Permission required", "Allow installation from this source in Android Settings, then retry.") }
-            return
-        }
-        busy(true, "Validating and installing complete APK set…")
-        worker.execute {
-            try {
-                ApkPackageInstaller.install(this, uri, true)
-                runOnUiThread {
-                    busy(false, "Installation handed to Android")
-                    message("Complete APK set submitted", "DroidConvert submitted base.apk and every split component together to Android Package Installer. Confirm the installation in the Android system dialog. Do not install the extracted base.apk separately.")
-                }
-            } catch (error: Exception) {
-                runOnUiThread { busy(false, "Installation could not start"); message("APK set rejected", error.message ?: "Android rejected this package set. It may be incomplete or incompatible with this device.") }
-            }
-        }
-    }
-
-    private fun isApkSetFile(fileName: String): Boolean =
-        fileName.endsWith(".apks", ignoreCase = true) || fileName.endsWith(".zip", ignoreCase = true)
-
     private fun installExportedFile(destination: String, fileName: String) {
         val uri = runCatching { android.net.Uri.parse(destination) }.getOrNull()
         if (uri == null || destination.isBlank()) {
@@ -478,19 +443,16 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        // SAF providers and file managers may append .zip to a valid .apks archive name.
-        // Detect both extensions so the ZIP is never submitted as if it were a single base APK.
-        val splitArchive = isApkSetFile(fileName)
         busy(true, "Preparing package installation…")
         worker.execute {
             try {
-                ApkPackageInstaller.install(this, uri, splitArchive)
+                require(fileName.endsWith(".apk", ignoreCase = true)) { "Only standalone .apk files can be installed from export history." }
+                ApkPackageInstaller.install(this, uri, false)
                 runOnUiThread {
                     busy(false, "Installation handed to Android")
                     message(
                         "Android installer opened",
-                        if (splitArchive) "DroidConvert verified the APK set and submitted its base and split APKs to Android Package Installer. Confirm the installation in the Android system dialog."
-                        else "DroidConvert submitted the APK to Android Package Installer. Confirm the installation in the Android system dialog."
+                        "DroidConvert submitted the standalone APK to Android Package Installer. Confirm the installation in the Android system dialog."
                     )
                 }
             } catch (error: Exception) {
@@ -506,7 +468,8 @@ class MainActivity : ComponentActivity() {
         if (destination.isBlank()) { message("File location unavailable", "This history record does not contain a destination URI."); return }
         val uri = runCatching { android.net.Uri.parse(destination) }.getOrNull()
         if (uri == null) { message("Invalid file location", "The saved destination URI could not be read."); return }
-        val mimeType = when (fileName.substringAfterLast(".", "").lowercase()) { "apk" -> "application/vnd.android.package-archive"; "apks", "zip" -> "application/zip"; else -> "*/*" }
+        if (!fileName.endsWith(".apk", ignoreCase = true)) { message("Unsupported file", "DroidConvert only opens standalone APK files."); return }
+        val mimeType = "application/vnd.android.package-archive"
         val viewIntent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, mimeType); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         try { startActivity(Intent.createChooser(viewIntent, "Open " + fileName)) }
         catch (_: android.content.ActivityNotFoundException) { message("No compatible app", "No installed application can open this file type. The exported file remains in its chosen destination.") }
@@ -534,7 +497,7 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, SystemAccessActivity::class.java))
         }
         info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
-        info("Export verification","Every output is integrity-checked and read back after writing.","Single APKs preserve original bytes and signature. Split installations are exported as one complete .apks container with a component manifest and SHA-256 verification; Android PackageInstaller installs all components together.")
+        info("Export verification","Only one standalone APK is saved after validation.","Single-APK installations preserve their original bytes and signature. Split installations are reconstructed from their installed components, then checked for package identity, DEX, native libraries, and APK signature. If validation fails, partial output is deleted.")
         val inventory = PackageInventory(this)
         val visibility = if (inventory.hasBroadPackageVisibility()) "Broad package visibility available" else "Limited to packages visible through Android queries"
         info("Package inventory access",visibility,"On Android 11+, complete inventory requires QUERY_ALL_PACKAGES. Google Play requires an approved Permissions Declaration for eligible core use cases; the launcher-query fallback cannot show every installed package.")
