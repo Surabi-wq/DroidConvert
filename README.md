@@ -59,3 +59,10 @@ For an installed single-APK application, DroidConvert validates the source APK a
 Before export, the Android app now performs a portability audit covering ZIP/CRC integrity, PackageManager package/version metadata, apksig signature verification, DEX readability, minimum/target SDK, native ABIs, declared device features, shared-library dependencies, source system-app status and signature-protected permissions. The report is included in export history and the success receipt.
 
 This audit identifies likely cross-device blockers; it does not emulate every Android version, vendor framework or hardware combination. A single APK is only portable to devices meeting its minimum SDK, ABI, feature, permission and shared-library requirements. Missing native binaries or OEM platform libraries cannot be generated from the APK. No claim is made that one APK can run on every Android device.
+
+
+## DroidConvert 0.8.2 — experimental single-APK rebuild
+
+Both installed single-APK and split-APK exports now pass through the ARSCLib reconstruction pipeline. For single APKs, the app stages the original APK as a one-module bundle, rebuilds the binary manifest/resource table and package contents, enables native-library extraction at install time, validates package identity/version, DEX and native payloads, and signs the rebuilt standalone APK with the DroidConvert export certificate. Split APKs continue to merge all installed base and split modules through the same validation/signing pipeline.
+
+This is an aggressive compatibility experiment, not a universal portability guarantee. Re-signing changes the publisher certificate; signature-bound APIs, platform permissions, shared UID behavior, DRM/licensing, integrity checks, OEM camera/gallery services and system-app privileges can stop working. Native libraries remain architecture-specific; the pipeline can preserve and include available ABI variants but cannot translate machine code or synthesize missing vendor libraries. The portability report records these constraints.
