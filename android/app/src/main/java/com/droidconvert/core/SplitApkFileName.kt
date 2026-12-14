@@ -6,7 +6,7 @@ package com.droidconvert.core
  * replacing that character breaks the name-to-manifest mapping and causes install failure.
  */
 object SplitApkFileName {
-    private val validSplitName = Regex("[A-Za-z0-9._+\\\\-]+")
+    private val validSplitName = Regex("[A-Za-z0-9._+-]+")
 
     fun validate(splitName: String): String {
         require(splitName.isNotBlank() && validSplitName.matches(splitName)) {
@@ -15,7 +15,7 @@ object SplitApkFileName {
         return splitName
     }
 
-    fun sessionFileName(splitName: String): String = "split_\${validate(splitName)}.apk"
+    fun sessionFileName(splitName: String): String = "split_" + validate(splitName) + ".apk"
 
     fun isSessionFileName(fileName: String): Boolean =
         fileName.startsWith("split_") &&
