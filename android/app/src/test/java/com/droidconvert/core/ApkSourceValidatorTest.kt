@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -63,7 +64,7 @@ class ApkSourceValidatorTest {
             val extraLength = (bytes[header + 28].toInt() and 0xff) or
                 ((bytes[header + 29].toInt() and 0xff) shl 8)
             val payloadStart = header + 30 + nameLength + extraLength
-            bytes[payloadStart + 1] = (bytes[payloadStart + 1].toInt() xor 0x40).toByte()
+            bytes[payloadStart] = (bytes[payloadStart].toInt() xor 0x40).toByte()
             apk.writeBytes(bytes)
 
             val error = runCatching { ApkSourceValidator.validate(apk, requireManifest = true) }.exceptionOrNull()
@@ -77,8 +78,15 @@ class ApkSourceValidatorTest {
         val file = File.createTempFile("droidconvert-validator-", ".apk")
         ZipOutputStream(file.outputStream()).use { zip ->
             if (manifest) {
-                zip.putNextEntry(ZipEntry("AndroidManifest.xml"))
-                zip.write("manifest-payload".toByteArray())
+                val manifestBytes = "manifest-payload".toByteArray()
+                val manifestEntry = ZipEntry("AndroidManifest.xml").apply {
+                    method = ZipEntry.STORED
+                    size = manifestBytes.size.toLong()
+                    compressedSize = manifestBytes.size.toLong()
+                    crc = CRC32().apply { update(manifestBytes) }.value
+                }
+                zip.putNextEntry(manifestEntry)
+                zip.write(manifestBytes)
                 zip.closeEntry()
             }
             zip.putNextEntry(ZipEntry("classes.dex"))
