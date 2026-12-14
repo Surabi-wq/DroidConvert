@@ -29,7 +29,7 @@
             <meta-data android:name="rikka.shizuku.client.V3_SUPPORT" android:value="true" />
         </provider>
         <receiver android:name="com.droidconvert.core.PackageInstallReceiver" android:exported="false" />
-        <activity android:name=".SystemAccessActivity" android:exported="false" />
+        <activity android:name=".SystemAccessActivity" android:exported="false" />\n        <activity android:name=".RootFileBrowserActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
