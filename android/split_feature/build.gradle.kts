@@ -4,6 +4,9 @@ plugins {
 android {
     namespace = "com.droidconvert.splitfixture.feature"
     compileSdk = 35
+    defaultConfig {
+        minSdk = 26
+    }
 }
 dependencies {
     implementation(project(":split-fixture"))
