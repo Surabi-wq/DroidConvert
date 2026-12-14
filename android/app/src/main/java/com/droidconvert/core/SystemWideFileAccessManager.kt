@@ -40,9 +40,11 @@ class SystemWideFileAccessManager(private val context: Context) {
         return StorageGrant(uri, persisted.isReadPermission, persisted.isWritePermission, true)
     }
 
-    fun listTree(uri: Uri): List<StorageEntry> {
-        val documentId = DocumentsContract.getTreeDocumentId(uri)
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(uri, documentId)
+    fun listTree(uri: Uri): List<StorageEntry> = listChildren(uri, uri)
+
+    fun listChildren(treeUri: Uri, parentDocumentUri: Uri): List<StorageEntry> {
+        val documentId = DocumentsContract.getDocumentId(parentDocumentUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
         val result = mutableListOf<StorageEntry>()
         resolver.query(childrenUri, arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -73,6 +75,72 @@ class SystemWideFileAccessManager(private val context: Context) {
 
     fun hasPersistedRead(uri: Uri): Boolean = resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
     fun hasPersistedWrite(uri: Uri): Boolean = resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+
+ 
+    fun scanTree(
+        treeUri: Uri,
+        maxDepth: Int = 12,
+        maxEntries: Int = 100_000,
+        cancelled: () -> Boolean = { false },
+        onEntry: (StorageEntry, Int) -> Unit
+    ): Long {
+        val queue = java.util.ArrayDeque<Pair<Uri, Int>>()
+        val visited = HashSet<String>()
+        queue.add(treeUri to 0)
+        var count = 0L
+        while (queue.isNotEmpty() && count < maxEntries && !cancelled()) {
+            val (parent, depth) = queue.removeFirst()
+            val id = runCatching { DocumentsContract.getDocumentId(parent) }.getOrNull() ?: continue
+            if (!visited.add(id)) continue
+            val children = runCatching { listChildren(treeUri, parent) }.getOrDefault(emptyList())
+            for (entry in children) {
+                if (cancelled() || count >= maxEntries) break
+                onEntry(entry, depth + 1)
+                count++
+                if (entry.isDirectory && depth < maxDepth) queue.add(entry.uri to depth + 1)
+            }
+        }
+        return count
+    }
+
+    fun createDocument(parent: Uri, mimeType: String, displayName: String): Uri {
+        require(hasPersistedWrite(parent)) { "A persisted write grant is required for this directory." }
+        return DocumentsContract.createDocument(resolver, parent, mimeType, displayName)
+            ?: throw IllegalStateException("Document provider refused to create the file.")
+    }
+
+    fun renameDocument(uri: Uri, newName: String, explicitConfirmation: Boolean): Uri {
+        require(explicitConfirmation) { "Explicit user confirmation is required before rename." }
+        require(hasPersistedWrite(uri)) { "A persisted write grant is required." }
+        return DocumentsContract.renameDocument(resolver, uri, newName)
+            ?: throw IllegalStateException("Document provider refused to rename the file.")
+    }
+
+    fun deleteDocument(uri: Uri, explicitConfirmation: Boolean): Boolean {
+        require(explicitConfirmation) { "Explicit user confirmation is required before deletion." }
+        require(hasPersistedWrite(uri)) { "A persisted write grant is required." }
+        return DocumentsContract.deleteDocument(resolver, uri)
+    }
+
+    fun copyDocumentContents(source: Uri, destination: Uri, allowOverwrite: Boolean = false): Long {
+        require(hasPersistedRead(source)) { "A persisted read grant is required for the source." }
+        require(hasPersistedWrite(destination)) { "A persisted write grant is required for the destination." }
+        require(allowOverwrite) { "Explicit overwrite authorization is required before writing to an existing destination." }
+        var copied = 0L
+        openRead(source).use { input ->
+            openWrite(destination, "wt").use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    output.write(buffer, 0, n)
+                    copied += n
+                }
+                output.flush()
+            }
+        }
+        return copied
+    }
 
     private fun Cursor.longOrNull(index: Int): Long? =
         if (isNull(index)) null else getLong(index)
