@@ -52,12 +52,12 @@ object ApkSourcePathResolver {
         }
 
         if (splitNames.size != splits.size) {
-            warnings += "PackageManager reported \${splits.size} usable split paths and \${splitNames.size} split names."
+            warnings += "PackageManager reported ${splits.size} usable split paths and ${splitNames.size} split names."
         }
         val duplicatePaths = (listOfNotNull(base) + splits).groupingBy { it }.eachCount()
             .filterValues { it > 1 }.keys
         if (duplicatePaths.isNotEmpty()) {
-            warnings += "PackageManager source metadata contains duplicate APK paths: \${duplicatePaths.joinToString()}."
+            warnings += "PackageManager source metadata contains duplicate APK paths: ${duplicatePaths.joinToString()}."
         }
         return ApkSourcePathResolution(base, splits, warnings.distinct())
     }
