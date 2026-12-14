@@ -370,7 +370,7 @@ class MainActivity : ComponentActivity() {
             if (item.isSplitPackage) {
                 actions.addView(button("Universal APK check") {
                     worker.execute {
-                        val report = runCatching { InstalledSplitAnalyzer.analyze(item).toUserReport() }
+                        val report = runCatching { InstalledSplitAnalyzer.analyze(item, this).toUserReport() }
                             .getOrElse { "Split analysis failed: ${it.message ?: "unknown error"}" }
                         runOnUiThread { message("Universal APK reconstruction analysis", report) }
                     }
@@ -386,7 +386,7 @@ class MainActivity : ComponentActivity() {
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Analyze first") { _, _ ->
                             worker.execute {
-                                val report = runCatching { InstalledSplitAnalyzer.analyze(item).toUserReport() }
+                                val report = runCatching { InstalledSplitAnalyzer.analyze(item, this).toUserReport() }
                                     .getOrElse { "Split analysis failed: ${it.message ?: "unknown error"}" }
                                 runOnUiThread {
                                     message("Universal APK reconstruction analysis", report)
