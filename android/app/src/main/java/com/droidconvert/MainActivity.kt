@@ -51,6 +51,12 @@ class MainActivity : ComponentActivity() {
         exportSelectedPackage(uri, item, pendingOutputName, splitArchive = false)
     }
 
+    private val importSplitPackage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        installSplitArchive(uri)
+    }
+
     private val saveSplitPackage = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val item = selected
         if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
@@ -227,6 +233,7 @@ class MainActivity : ComponentActivity() {
         section("Quick actions")
         action("Installed applications","Search, inspect and export APK packages","Browse apps") { current="Apps"; render() }
         action("Compatibility analyzer","Review package requirements against this device","Open analyzer") { current="Analyze"; render() }
+        action("Install APK set from file","Install a transferred .apks archive with all base and split components. Do not install base.apk by itself.","Choose .apks file") { importSplitPackage.launch(arrayOf("application/zip", "application/octet-stream")) }
         section("Storage overview")
         // Measure the device's shared internal data volume, not DroidConvert's private
         // app-data directory. filesDir points into the same volume but obscures the
@@ -251,7 +258,8 @@ class MainActivity : ComponentActivity() {
     }
     private fun appPage() {
         heading("Installed applications","${apps.size} packages detected on this device.")
-        info("APK export","Single installs are exported as .apk; split installs are exported as complete .apks package sets.","A split package preserves its base APK and every installed split component. Use Install complete APK set in export history to submit the full set to Android PackageInstaller.")
+        info("APK export and installation","Single installs use .apk; split installs use .apks.","IMPORTANT: Never extract this archive and tap base.apk. It is only one part of the app and Android will report it as incompatible. Use Install APK set from file to submit every component together.")
+        page.addView(button("Install APK set from file") { importSplitPackage.launch(arrayOf("application/zip", "application/octet-stream")) })
         val search=EditText(this).apply {
             hint="Search app name or package ID"; setSingleLine(true); textSize=14f; setTextColor(ink); setHintTextColor(muted)
             setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface,13,stroke); setText(query)
@@ -448,11 +456,33 @@ class MainActivity : ComponentActivity() {
                         c.addView(button(if (fileName.endsWith(".apks", true)) "Install complete APK set" else "Install APK") { installExportedFile(item.optString("destination"), fileName) })
                     }
                 }
-                c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
+                if (!fileName.endsWith(".apks", true)) c.addView(button("Open exported file") { openExportedFile(item.optString("destination"), fileName) })
             }
             rows.addView(c); rows.addView(space(9))
         }
     }
+    private fun installSplitArchive(uri: android.net.Uri) {
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")))
+                message("Allow package installation", "Enable Allow from this source for DroidConvert, then return and choose the .apks file again.")
+            } catch (_: Exception) { message("Permission required", "Allow installation from this source in Android Settings, then retry.") }
+            return
+        }
+        busy(true, "Validating and installing complete APK set…")
+        worker.execute {
+            try {
+                ApkPackageInstaller.install(this, uri, true)
+                runOnUiThread {
+                    busy(false, "Installation handed to Android")
+                    message("Complete APK set submitted", "DroidConvert submitted base.apk and every split component together to Android Package Installer. Confirm the installation in the Android system dialog. Do not install the extracted base.apk separately.")
+                }
+            } catch (error: Exception) {
+                runOnUiThread { busy(false, "Installation could not start"); message("APK set rejected", error.message ?: "Android rejected this package set. It may be incomplete or incompatible with this device.") }
+            }
+        }
+    }
+
     private fun installExportedFile(destination: String, fileName: String) {
         val uri = runCatching { android.net.Uri.parse(destination) }.getOrNull()
         if (uri == null || destination.isBlank()) {
