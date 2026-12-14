@@ -163,7 +163,7 @@ class MainActivity : ComponentActivity() {
                         item, staged, this, File(tempDir, "build"), control
                     )
                     val exported = ApkExporter.export(rebuilt.output, uri, contentResolver, control)
-                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}."
+                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.dexClassCount} DEX classes · ${rebuilt.crossComponentDependencyCount} cross-split class links · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}."
                 }
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {

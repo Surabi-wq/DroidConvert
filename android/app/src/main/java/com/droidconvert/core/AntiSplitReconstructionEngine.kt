@@ -22,7 +22,8 @@ import javax.security.auth.x500.X500Principal
 
 data class ReconstructionReceipt(
     val output: File, val bytes: Long, val packageName: String, val versionCode: Long,
-    val componentCount: Int, val dexCount: Int, val nativeLibraries: List<String>,
+    val componentCount: Int, val dexCount: Int, val dexClassCount: Int,
+    val crossComponentDependencyCount: Int, val nativeLibraries: List<String>,
     val signerSha256: String
 )
 
@@ -59,6 +60,20 @@ object AntiSplitReconstructionEngine {
             signerSets += signatures.map { sha256(it.toByteArray()) }.sorted().joinToString(",")
         }
         require(signerSets.distinct().size == 1) { "Installed components have inconsistent signing certificates." }
+
+        val dexReport = DexDependencyAnalyzer.analyze(componentFiles, item.packageName)
+        require(dexReport.warnings.isEmpty()) {
+            "DEX structural analysis failed: ${dexReport.warnings.take(5).joinToString("; ")}"
+        }
+        require(dexReport.duplicateClassDefinitions.isEmpty()) {
+            "Split components define duplicate classes: ${dexReport.duplicateClassDefinitions.take(10).joinToString("; ")}"
+        }
+        require(dexReport.unresolvedPackageTypes.isEmpty()) {
+            "Installed split set has unresolved in-package DEX references: ${dexReport.unresolvedPackageTypes.take(10).joinToString(", ")}"
+        }
+        require(dexReport.dexEntryCount > 0 && dexReport.definedClassCount > 0) {
+            "No valid DEX classes were found in the installed component set."
+        }
 
         validateDuplicatePaths(componentFiles)
         val stagedDir = File(workspace, "arsclib-input").apply {
@@ -138,7 +153,8 @@ object AntiSplitReconstructionEngine {
         unsigned.delete()
         stagedDir.deleteRecursively()
         return ReconstructionReceipt(signed, signed.length(), item.packageName, item.versionCode,
-            componentFiles.size, dexCount, nativePaths.sorted(), sha256(signerCert.encoded))
+            componentFiles.size, dexCount, dexReport.definedClassCount,
+            dexReport.crossComponentDependencies.size, nativePaths.sorted(), sha256(signerCert.encoded))
     }
 
     /**
