@@ -57,8 +57,8 @@ class SystemAccessActivity : ComponentActivity() {
                     status.text = message
                     if (shizukuClient.isConnected()) {
                         val entries = runCatching { shizukuClient.listDirectory("/data/app") }
-                        status.text = message + "\\n\\n/data/app inspection: " +
-                            entries.fold({ it.take(30).joinToString("\\n").ifBlank { "No entries returned." } },
+                        status.text = message + "\n\n/data/app inspection: " +
+                            entries.fold({ it.take(30).joinToString("\n").ifBlank { "No entries returned." } },
                                 { error -> "Access denied or unavailable: ${error.message}" })
                     }
                 }
