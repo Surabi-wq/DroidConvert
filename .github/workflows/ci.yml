@@ -26,6 +26,27 @@ jobs:
         working-directory: android
         run: gradle testDebugUnitTest compileDebugKotlin assembleRelease bundleRelease
 
+  apks-inspector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build standalone APKS inspector
+        run: dotnet build tools/DroidApksInspector/DroidApksInspector.csproj --configuration Release
+      - name: Smoke-test inspector help
+        run: dotnet run --project tools/DroidApksInspector/DroidApksInspector.csproj --configuration Release -- --help
+      - name: Publish standalone Windows inspector
+        run: dotnet publish tools/DroidApksInspector/DroidApksInspector.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/apks-inspector
+      - name: Verify executable
+        run: test -s artifacts/apks-inspector/DroidApksInspector.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Droid-APKS-Inspector-Windows
+          path: artifacts/apks-inspector/DroidApksInspector.exe
+          if-no-files-found: error
+
   windows-cli:
     runs-on: windows-latest
     steps:
@@ -40,7 +61,7 @@ jobs:
       - name: Smoke-test published Windows launcher
         shell: pwsh
         run: |
-          $output = & .\artifacts\windows\DroidConvert.Cli.exe --help
+          $output = & .\\artifacts\\windows\\DroidConvert.Cli.exe --help
           if ($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch "does not translate APK code") { throw "Windows launcher help smoke test failed." }
       - name: Upload Windows launcher
         uses: actions/upload-artifact@v4
