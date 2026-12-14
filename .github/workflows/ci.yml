@@ -114,7 +114,19 @@ jobs:
           gradle-version: '8.9'
       - name: Build installable Android release package
         working-directory: android
-        run: gradle assembleRelease :split-fixture:bundleRelease
+        shell: bash
+        run: |
+          # Maven Central may transiently return HTTP 429 during concurrent CI jobs.
+          # Retry the exact build instead of treating a rate-limit response as a code failure.
+          for attempt in 1 2 3; do
+            if gradle assembleRelease :split-fixture:bundleRelease; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep "$((attempt * 20))"
+            fi
+          done
+          exit 1
       - name: Sign and validate Android release APK
         run: |
           APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
