@@ -27,7 +27,7 @@ The WPF desktop app accepts APK, APKS, APKM, XAPK and ZIP archives by file picke
 
 The Windows companion can build a genuine universal APK from the original publisher/build AAB using Google's official bundletool. It requires Java and a locally supplied bundletool-all.jar. See [Universal APK build guide](docs/UNIVERSAL_APK_BUILD.md).
 
-Installed split APK files cannot reliably be reversed into the original AAB or merged into a publisher-equivalent universal APK. Without the publisher keystore, a generated universal APK cannot update the Play-signed installation.
+Installed split APK files cannot be reversed into the original AAB because the original bundle graph and publisher build inputs are not present on the device. DroidConvert 0.8.0 can attempt a device-targeted standalone APK by merging every installed base/split module with ARSCLib and validating the result. This output is not publisher-equivalent and is re-signed locally, so it cannot update the publisher-signed Play installation. Modules/features that were never installed cannot be recovered.
 
 ## Deep filesystem access and Root Edition
 
