@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
                         item, staged, this, File(tempDir, "build"), control
                     )
                     val exported = ApkExporter.export(rebuilt.output, uri, contentResolver, control)
-                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.dexClassCount} DEX classes · ${rebuilt.dexMethodCount} methods · ${rebuilt.dexFieldCount} fields · ${rebuilt.crossComponentDependencyCount} cross-split class links · ${rebuilt.unresolvedPackageTypeReferences} unresolved in-package references recorded · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}.
+                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.dexClassCount} DEX classes · ${rebuilt.dexMethodCount} methods · ${rebuilt.dexFieldCount} fields · ${rebuilt.crossComponentDependencyCount} cross-split class links · ${rebuilt.unresolvedPackageTypeReferences} unresolved in-package references recorded · ${if (rebuilt.unresolvedPackageTypeReferences > 0) "optional/on-demand code references may affect features not installed on this device" else "no unresolved in-package references found"} · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}.
                 }
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {
@@ -542,7 +542,7 @@ class MainActivity : ComponentActivity() {
         val installPermission = if (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) "Allowed by Android" else "Not allowed yet"
         info("Package installation permission",installPermission,"Enable Allow from this source in Android Settings before using Install package. Android always controls the final confirmation and compatibility checks.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
-        info("Version","DroidConvert 0.7.0","APK tunggal asli diekspor tanpa perubahan. Komponen split yang terpasang digabung secara struktural dengan ARSCLib menjadi satu APK dan hanya disimpan setelah validasi berhasil. Fitur on-demand yang belum terpasang tidak dapat dipulihkan; aplikasi dengan proteksi atau pemeriksaan sertifikat dapat menolak hasil rekonstruksi.")
+        info("Version","DroidConvert 0.8.0","APK tunggal asli diekspor tanpa perubahan. Komponen split yang terpasang digabung secara struktural dengan ARSCLib menjadi satu APK dan hanya disimpan setelah validasi berhasil. Fitur on-demand yang belum terpasang tidak dapat dipulihkan; aplikasi dengan proteksi atau pemeriksaan sertifikat dapat menolak hasil rekonstruksi.")
     }
     private fun scan() {
         busy(true,"Scanning installed applications…")
