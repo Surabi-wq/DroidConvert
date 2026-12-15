@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
             .mapNotNull { it.message?.takeIf(String::isNotBlank) }
             .distinct().take(4).joinToString("\\n")
         val reason = when {
-            detail.contains("toc.pb", true) -> "Invalid or unsupported APKS archive. A bundletool toc.pb index is required."
+            detail.contains("toc.pb", true) -> "Invalid or unsupported APKS archive. A bundletool toc.pb index or a recognized DroidConvert APKS manifest is required."
             detail.contains("base APK", true) -> "Missing Base APK. The package cannot be installed without its base component."
             detail.contains("ABI", true) || detail.contains("compatible APK", true) -> "No compatible device variant was found for this CPU architecture, Android version, language or screen density."
             detail.contains("Signature", true) || detail.contains("signer", true) -> "Signature mismatch. All selected components must use the same publisher certificate."
@@ -352,7 +352,7 @@ class MainActivity : ComponentActivity() {
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20),dp(14),dp(20),dp(14)); setBackgroundColor(surface) }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brand.addView(text("DroidConvert",21f,true,ink))
-        brand.addView(text("APK WORKSPACE · 0.9.0",10f,true,muted))
+        brand.addView(text("APK WORKSPACE · 0.9.1",10f,true,muted))
         header.addView(brand, LinearLayout.LayoutParams(0,-2,1f))
         header.addView(Button(this).apply {
             text = "⚙ Settings"
