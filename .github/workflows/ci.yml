@@ -116,7 +116,7 @@ jobs:
         working-directory: android
         shell: bash
         run: |
-          gradle sanitizeBundletoolArchiveDex
+          gradle :app:sanitizeBundletoolArchiveDex
           python3 - <<'PY'
           import zipfile
           path = "app/build/generated/bundletool/bundletool-1.17.2-android.jar"
