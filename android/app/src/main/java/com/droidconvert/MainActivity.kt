@@ -255,8 +255,9 @@ class MainActivity : ComponentActivity() {
                 require(item.splitApkNames.size == item.splitApkPaths.size) {
                     "PackageManager did not provide a complete split-name mapping."
                 }
-                tempDir = File(cacheDir, "apks-archive-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
-                require(tempDir.mkdirs()) { "Cannot create private APKS staging directory." }
+                val workspace = File(cacheDir, "apks-archive-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
+                tempDir = workspace
+                require(workspace.mkdirs()) { "Cannot create private APKS staging directory." }
                 val inaccessibleSources = item.allApkPaths.any { path -> !File(path).let { it.isFile && it.canRead() } }
                 val rootManager = RootAccessManager()
                 val rootAvailable = inaccessibleSources && rootManager.inspect().available
@@ -268,7 +269,7 @@ class MainActivity : ComponentActivity() {
                     if (source.isFile && source.canRead()) source else {
                         val splitName = if (index == 0) "base" else item.splitApkNames[index - 1]
                         val safe = splitName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
-                        File(tempDir, "component-${index}_${safe}.apk").also { destination ->
+                        File(workspace, "component-${index}_${safe}.apk").also { destination ->
                             if (rootAvailable) {
                                 rootManager.copyFileTo(path, destination) { control.cancelled.get() }
                             } else {
