@@ -91,6 +91,10 @@ object ApksArchiveBuilder {
             result.toList()
         }
         val lower = (input.role + " " + (split ?: "")).lowercase()
+        val abiTokens = listOf("arm64-v8a", "armeabi-v7a", "armeabi", "x86_64", "x86", "mips64", "mips")
+        val declaredAbis = (nativeAbis + abiTokens.filter { token ->
+            lower.contains(token) || lower.contains(token.replace('-', '_'))
+        }).distinct()
         val density = Regex("(xxxhdpi|xxhdpi|xhdpi|hdpi|tvdpi|mdpi|ldpi)").find(lower)?.value
         val language = Regex("(?:^|[._-])([a-z]{2,3}(?:[-_][a-z]{2})?)(?:$|[._-])")
             .find(split?.lowercase() ?: "")?.groupValues?.getOrNull(1)
@@ -102,7 +106,7 @@ object ApksArchiveBuilder {
             split.startsWith("config.", true) -> "CONFIGURATION"
             else -> "FEATURE"
         }
-        return Targeting(split, kind, nativeAbis, density, language)
+        return Targeting(split, kind, declaredAbis, density, language)
     }
 
     private fun safeName(value: String): String {
