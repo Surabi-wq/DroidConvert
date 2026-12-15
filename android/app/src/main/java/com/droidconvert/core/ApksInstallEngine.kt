@@ -80,6 +80,7 @@ object ApksInstallEngine {
                 val entries = zip.entries()
                 var count = 0
                 var toc = false
+                var fallbackManifest = false
                 var apkCount = 0
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
@@ -89,25 +90,30 @@ object ApksInstallEngine {
                         "APKS archive contains an unsafe path."
                     }
                     if (entry.name == "toc.pb") toc = true
+                    if (entry.name == "droidconvert-manifest.json") fallbackManifest = true
                     if (entry.name.endsWith(".apk", true)) apkCount++
                     require(entry.method == 0 || entry.method == 8) { "Unsupported ZIP compression method." }
                 }
-                require(toc) { "Unsupported APKS format: bundletool toc.pb metadata is missing." }
+                require(toc || fallbackManifest) { "Unsupported APKS format: neither bundletool toc.pb nor a recognized DroidConvert package manifest is present." }
                 require(apkCount in 1..MAX_APK_COMPONENTS) { "APKS archive has no APK components or exceeds the component limit." }
-                require(zip.getEntry("toc.pb") != null) { "Invalid APKS archive: toc.pb cannot be read." }
+                if (toc) require(zip.getEntry("toc.pb") != null) { "Invalid APKS archive: toc.pb cannot be read." }
             }
 
             val device = deviceSpec(context)
             val extracted = File(workspace, "selected").apply { mkdirs() }
             // _ALL_ asks bundletool to include feature modules as well as the base module.
             // ApkMatcher still filters each module's ABI, density, language and SDK variants.
-            val paths = ExtractApksCommand.builder()
-                .setApksArchivePath(archive.toPath())
-                .setDeviceSpec(device)
-                .setOutputDirectory(extracted.toPath())
-                .setModules(ImmutableSet.of("_ALL_"))
-                .build()
-                .execute()
+            val paths = if (hasBundletoolToc(archive)) {
+                ExtractApksCommand.builder()
+                    .setApksArchivePath(archive.toPath())
+                    .setDeviceSpec(device)
+                    .setOutputDirectory(extracted.toPath())
+                    .setModules(ImmutableSet.of("_ALL_"))
+                    .build()
+                    .execute()
+            } else {
+                DroidConvertApksFallback.extract(archive, extracted).map { it.toPath() }
+            }
             require(paths.isNotEmpty()) { "No compatible APK variants were found for this device." }
 
             val components = paths.map { path -> inspectComponent(context, path.toFile()) }
