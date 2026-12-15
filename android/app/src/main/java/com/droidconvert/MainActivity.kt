@@ -81,9 +81,11 @@ class MainActivity : ComponentActivity() {
                     // original bytes and signer by default: rebuilding it with a new certificate
                     // can break signature-protected APIs, OEM integrations and update identity.
                     // Structural reconstruction remains reserved for actual split packages.
-                    val portability = ApkPortabilityAnalyzer.analyze(source, this, item)
                     val result = ApkExporter.export(source, uri, contentResolver, control)
-                    "Single APK exported byte-for-byte without re-signing · original publisher signature preserved · ${formatBytes(result.bytes)} · SHA-256 verified.\n\nCross-device compatibility audit (diagnostic only):\n${portability.toUserReport()}\n\nThis export preserves the original APK; device-specific libraries, hardware requirements, privileged permissions and OEM services remain properties of the original application."
+                    val portabilityReport = runCatching {
+                        ApkPortabilityAnalyzer.analyze(source, this, item).toUserReport()
+                    }.getOrElse { "Compatibility audit unavailable: ${it.message ?: "unknown diagnostic error"}. The byte-preserving APK export itself completed and its SHA-256 was verified." }
+                    "Single APK exported byte-for-byte without re-signing · original publisher signature preserved · ${formatBytes(result.bytes)} · SHA-256 verified.\n\nCross-device compatibility audit (diagnostic only):\n$portabilityReport\n\nThis export preserves the original APK; device-specific libraries, hardware requirements, privileged permissions and OEM services remain properties of the original application."
                 } else {
                     require(item.splitApkNames.size == item.splitApkPaths.size) {
                         "PackageManager did not provide a complete split-name mapping."
