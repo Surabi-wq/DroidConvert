@@ -112,7 +112,9 @@ object ApkPackageInstaller {
 
         require(baseSeen) { "APK set is missing base.apk" }
         val root = manifest ?: error("APK set manifest is missing")
-        require(root.optString("format") == "droidconvert-apks-v1") { "Unsupported APK set format" }
+        require(root.optString("format") in setOf("droidconvert-apks-v1", "droidconvert-apks-v2")) {
+            "Unsupported APK set format"
+        }
         val components = root.optJSONArray("components") ?: error("APK set component list is missing")
         val expected = linkedMapOf<String, Pair<Long, String>>()
         for (index in 0 until components.length()) {
