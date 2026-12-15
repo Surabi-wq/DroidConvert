@@ -126,6 +126,12 @@ class MainActivity : ComponentActivity() {
         exportSelectedPackage(uri, item, pendingOutputName)
     }
 
+    private val saveApksArchive = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val item = selected
+        if (uri == null || item == null) { busy(false, "APKS export cancelled"); return@registerForActivityResult }
+        exportSplitPackageArchive(uri, item, pendingOutputName)
+    }
+
     /** Exports a single APK or a complete, byte-preserving split package set. */
     private fun exportSelectedPackage(uri: android.net.Uri, item: InstalledPackage, outputName: String) {
         runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
@@ -225,6 +231,111 @@ class MainActivity : ComponentActivity() {
                         failureMessage + (if (cancelled) "" else "\n\nRincian teknis:\n" + technicalDetails) +
                             "\n\nTidak ada arsip, berkas split, atau APK kosong yang diberikan. Aplikasi asli tetap tidak berubah."
                     )
+                }
+            } finally {
+                tempDir?.deleteRecursively()
+            }
+        }
+    }
+
+    /**
+     * Exports installed base + split APKs as a ZIP-based DroidConvert APKS package.
+     * Component APK bytes and original publisher signatures are preserved; no merge or re-signing occurs.
+     * The resulting archive is directly consumable by ApksInstallEngine's strict manifest fallback.
+     */
+    private fun exportSplitPackageArchive(uri: android.net.Uri, item: InstalledPackage, outputName: String) {
+        require(item.isSplitPackage) { "APKS archive export is only available for split packages." }
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        val control = newExportControl()
+        activeExportControl = control
+        showExportProgress("Collecting original base and split APK components…")
+        worker.execute {
+            var tempDir: File? = null
+            try {
+                require(item.splitApkNames.size == item.splitApkPaths.size) {
+                    "PackageManager did not provide a complete split-name mapping."
+                }
+                tempDir = File(cacheDir, "apks-archive-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
+                require(tempDir.mkdirs()) { "Cannot create private APKS staging directory." }
+                val inaccessibleSources = item.allApkPaths.any { path -> !File(path).let { it.isFile && it.canRead() } }
+                val rootManager = RootAccessManager()
+                val rootAvailable = inaccessibleSources && rootManager.inspect().available
+                val shizuku = ShizukuFileAccessSession.current()
+
+                val staged = item.allApkPaths.mapIndexed { index, path ->
+                    control.checkCancelled()
+                    val source = File(path)
+                    if (source.isFile && source.canRead()) source else {
+                        val splitName = if (index == 0) "base" else item.splitApkNames[index - 1]
+                        val safe = splitName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+                        File(tempDir, "component-${index}_${safe}.apk").also { destination ->
+                            if (rootAvailable) {
+                                rootManager.copyFileTo(path, destination) { control.cancelled.get() }
+                            } else {
+                                val service = shizuku ?: throw SecurityException(
+                                    "Installed component is not readable: ${source.name}. Grant root access or authorize Shizuku."
+                                )
+                                service.copyFileTo(path, destination) { control.cancelled.get() }
+                            }
+                        }
+                    }
+                }
+
+                val archiveInputs = staged.mapIndexed { index, file ->
+                    val role = if (index == 0) "base" else {
+                        val split = item.splitApkNames[index - 1]
+                            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            .take(80)
+                        "split_${index.toString().padStart(3, '0')}_${split}"
+                    }
+                    ApkArchiveInput(role, file)
+                }
+                val expected = contentResolver.openOutputStream(uri, "w")?.use { output ->
+                    ApksArchiveBuilder.write(archiveInputs, output, control)
+                } ?: error("Unable to open selected APKS destination.")
+
+                control.checkCancelled()
+                val verification = contentResolver.openInputStream(uri)?.use { input ->
+                    ApksArchiveVerifier.verify(input, expected)
+                } ?: error("Unable to read back the exported APKS archive.")
+
+                check(verification.verifiedComponents == item.allApkPaths.size) {
+                    "APKS archive verification did not include every installed component."
+                }
+                val summary = buildString {
+                    appendLine("Split package exported as a ZIP-based .apks archive.")
+                    appendLine("Application: ${item.label}")
+                    appendLine("Package: ${item.packageName}")
+                    appendLine("Version code: ${item.versionCode}")
+                    appendLine("Components preserved: ${verification.verifiedComponents} (base + ${verification.verifiedComponents - 1} splits)")
+                    appendLine("APK payload bytes: ${formatBytes(verification.verifiedBytes)}")
+                    appendLine("Archive read-back verification: passed")
+                    appendLine("Component SHA-256 checks: passed")
+                    appendLine()
+                    appendLine("The original APK component bytes and publisher signatures are preserved. DroidConvert does not merge or re-sign this archive.")
+                    appendLine("This archive uses droidconvert-apks-v1 manifest and can be opened directly by the APKS Installer Engine.")
+                    appendLine("Only components installed and readable on this device are included; missing on-demand modules cannot be recovered.")
+                }
+                addHistory(outputName, uri.toString(), true, summary)
+                runOnUiThread {
+                    activeExportControl = null
+                    busy(false, "APKS archive export complete")
+                    message("APKS archive export complete", summary)
+                }
+            } catch (error: Exception) {
+                val cancelled = error is CancellationException
+                deletePartialDestination(uri)
+                val details = generateSequence(error as Throwable) { it.cause }
+                    .map { "${it.javaClass.simpleName}: ${it.message.orEmpty()}" }
+                    .distinct().take(5).joinToString("\n")
+                val reason = if (cancelled) "APKS archive export cancelled." else
+                    "DroidConvert could not create and verify the complete split package archive. No unverified archive was retained."
+                addHistory(outputName, uri.toString(), false, reason + if (details.isBlank()) "" else "\n" + details, if (cancelled) "cancelled" else "failed")
+                runOnUiThread {
+                    activeExportControl = null
+                    busy(false, if (cancelled) "APKS export cancelled" else "APKS export failed")
+                    message(if (cancelled) "APKS export cancelled" else "APKS archive export failed",
+                        reason + if (details.isBlank()) "" else "\n\nTechnical details:\n" + details)
                 }
             } finally {
                 tempDir?.deleteRecursively()
@@ -417,6 +528,18 @@ class MainActivity : ComponentActivity() {
                     savePackage.launch(pendingOutputName)
                 }
             })
+            if (item.isSplitPackage) {
+                actions.addView(button("Export split ZIP (.apks)") {
+                    selected = item
+                    pendingOutputName = packageExportArchiveFileName(item)
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Preserve split package")
+                        .setMessage("DroidConvert will export the installed base APK and every installed split as a ZIP-based .apks package. Original APK bytes and publisher signatures are preserved; components are not merged or re-signed. The archive can be opened by APKS Installer Engine. Optional modules that are not installed on this device cannot be included.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Export .apks") { _, _ -> saveApksArchive.launch(pendingOutputName) }
+                        .show()
+                })
+            }
             c.addView(actions); rows.addView(c); rows.addView(space(9))
         }
     }
@@ -442,6 +565,16 @@ class MainActivity : ComponentActivity() {
             else ->
                 "DroidConvert tidak dapat membuktikan bahwa seluruh komponen aplikasi berhasil menjadi satu APK yang valid. Coba perbarui daftar aplikasi dan ulangi ekspor."
         }
+    }
+
+    private fun packageExportArchiveFileName(item: InstalledPackage): String {
+        val label = item.label.trim()
+            .replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
+            .replace(Regex("\\s+"), "_")
+            .trim('_', '.', ' ')
+            .take(64)
+            .ifBlank { "Application" }
+        return "$label.apks"
     }
 
     private fun packageExportFileName(item: InstalledPackage): String {
