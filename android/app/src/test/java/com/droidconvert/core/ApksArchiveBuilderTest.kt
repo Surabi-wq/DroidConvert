@@ -130,6 +130,34 @@ class ApksArchiveBuilderTest {
         }
     }
 
+    @Test fun installerFallbackRejectsArchiveWithoutCompatibleAbi() {
+        val base = ApkTestFixture.create("base")
+        val x86 = ApkTestFixture.create("x86", manifest = true)
+        val archive = File.createTempFile("droidconvert-abi-mismatch-", ".apks")
+        val extracted = File.createTempFile("droidconvert-abi-mismatch-out-", "dir").apply { delete(); mkdirs() }
+        try {
+            archive.outputStream().use { output ->
+                ApksArchiveBuilder.write(
+                    listOf(
+                        ApkArchiveInput("base", base),
+                        ApkArchiveInput("split_001_config.x86", x86)
+                    ),
+                    output
+                )
+            }
+            try {
+                DroidConvertApksFallback.extract(
+                    archive, extracted, listOf("arm64-v8a"), 420, listOf("en-US")
+                )
+                throw AssertionError("An x86-only package must not be accepted on an ARM64-only device.")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("No compatible ABI"))
+            }
+        } finally {
+            base.delete(); x86.delete(); archive.delete(); extracted.deleteRecursively()
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsArchiveWithoutBase() {
         val split = ApkTestFixture.create("split", manifest = false)
