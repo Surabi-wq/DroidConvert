@@ -107,6 +107,9 @@ internal object DroidConvertApksFallback {
                 (0 until abis.length()).map { abis.getString(it) }
             }.distinct()
             val chosen = supportedAbis.firstOrNull { it in declared }
+            require(declared.isEmpty() || supportedAbis.isEmpty() || chosen != null) {
+                "No compatible ABI variant is available for this device. Required variants: ${declared.joinToString()}."
+            }
             group.filter { component ->
                 val abis = component.optJSONArray("abis")
                 val required = if (abis == null) emptyList() else
