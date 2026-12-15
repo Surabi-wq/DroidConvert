@@ -98,10 +98,14 @@ internal object DroidConvertApksFallback {
             return if (split.contains(".config.")) split.substringBefore(".config.") else ""
         }
 
-        // Each feature module may have its own ABI variants. Pick the first ABI
-        // supported by the receiving device separately for each module.
-        val abiGroups = splits.groupBy(::moduleKey)
-        val abiCompatible = abiGroups.values.flatMap { group ->
+        // Only config splits are ABI alternatives. Feature APKs can contain native
+        // libraries too; they must remain installed, while their library ABIs are
+        // checked against the receiving device instead of treating the feature as
+        // a replaceable ABI split.
+        val abiVariants = splits.filter { it.optString("kind") == "ABI" }
+        val retainedModules = splits.filter { it.optString("kind") != "ABI" }
+        val abiGroups = abiVariants.groupBy(::moduleKey)
+        val selectedAbiVariants = abiGroups.values.flatMap { group ->
             val declared = group.flatMap { component ->
                 val abis = component.optJSONArray("abis") ?: return@flatMap emptyList()
                 (0 until abis.length()).map { abis.getString(it) }
@@ -117,6 +121,14 @@ internal object DroidConvertApksFallback {
                 required.isEmpty() || chosen == null || chosen in required
             }
         }
+        retainedModules.forEach { component ->
+            val abis = component.optJSONArray("abis") ?: return@forEach
+            val required = (0 until abis.length()).map { abis.getString(it) }
+            require(required.isEmpty() || supportedAbis.isEmpty() || required.any { it in supportedAbis }) {
+                "Feature module ${component.optString("splitName")} contains native libraries incompatible with this device."
+            }
+        }
+        val abiCompatible = retainedModules + selectedAbiVariants
 
         // Density variants are selected independently for base/config and each feature module.
         val densityCandidates = abiCompatible.filter { it.optString("density").isNotBlank() }
