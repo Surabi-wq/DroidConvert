@@ -95,6 +95,63 @@ class ApksArchiveBuilderTest {
     }
 
 
+    @Test fun installerFallbackKeepsFeatureModuleThatContainsSupportedNativeLibrary() {
+        val base = ApkTestFixture.create("base")
+        val feature = ApkTestFixture.create("feature", manifest = true, nativeAbi = "arm64-v8a")
+        val arm = ApkTestFixture.create("arm", manifest = true)
+        val x86 = ApkTestFixture.create("x86", manifest = true)
+        val archive = File.createTempFile("droidconvert-feature-abi-", ".apks")
+        val extracted = File.createTempFile("droidconvert-feature-abi-out-", "dir").apply { delete(); mkdirs() }
+        try {
+            archive.outputStream().use { output ->
+                ApksArchiveBuilder.write(
+                    listOf(
+                        ApkArchiveInput("base", base),
+                        ApkArchiveInput("split_001_feature", feature),
+                        ApkArchiveInput("split_002_config.arm64_v8a", arm),
+                        ApkArchiveInput("split_003_config.x86", x86)
+                    ),
+                    output
+                )
+            }
+            val components = DroidConvertApksFallback.extract(
+                archive, extracted, listOf("arm64-v8a"), 420, listOf("en-US")
+            )
+            assertEquals(3, components.size)
+            assertTrue(components.any { it.readBytes().contentEquals(feature.readBytes()) })
+            assertTrue(components.any { it.readBytes().contentEquals(arm.readBytes()) })
+            assertTrue(components.none { it.readBytes().contentEquals(x86.readBytes()) })
+        } finally {
+            listOf(base, feature, arm, x86, archive).forEach { it.delete() }
+            extracted.deleteRecursively()
+        }
+    }
+
+    @Test fun installerFallbackRejectsFeatureModuleWithUnsupportedNativeAbi() {
+        val base = ApkTestFixture.create("base")
+        val feature = ApkTestFixture.create("feature", manifest = true, nativeAbi = "arm64-v8a")
+        val archive = File.createTempFile("droidconvert-feature-abi-mismatch-", ".apks")
+        val extracted = File.createTempFile("droidconvert-feature-abi-mismatch-out-", "dir").apply { delete(); mkdirs() }
+        try {
+            archive.outputStream().use { output ->
+                ApksArchiveBuilder.write(
+                    listOf(ApkArchiveInput("base", base), ApkArchiveInput("split_001_feature", feature)),
+                    output
+                )
+            }
+            try {
+                DroidConvertApksFallback.extract(
+                    archive, extracted, listOf("x86"), 420, listOf("en-US")
+                )
+                throw AssertionError("A feature module with unsupported native libraries must be rejected.")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("native libraries incompatible"))
+            }
+        } finally {
+            base.delete(); feature.delete(); archive.delete(); extracted.deleteRecursively()
+        }
+    }
+
     @Test fun installerFallbackSelectsMatchingDensityAndLocaleSplits() {
         val base = ApkTestFixture.create("base")
         val xxhdpi = ApkTestFixture.create("density", manifest = true)
