@@ -103,7 +103,7 @@ object ApksInstallEngine {
             val extracted = File(workspace, "selected").apply { mkdirs() }
             // _ALL_ asks bundletool to include feature modules as well as the base module.
             // ApkMatcher still filters each module's ABI, density, language and SDK variants.
-            val paths = if (hasBundletoolToc(archive)) {
+            val paths = if (ZipFile(archive).use { it.getEntry("toc.pb") != null }) {
                 ExtractApksCommand.builder()
                     .setApksArchivePath(archive.toPath())
                     .setDeviceSpec(device)
