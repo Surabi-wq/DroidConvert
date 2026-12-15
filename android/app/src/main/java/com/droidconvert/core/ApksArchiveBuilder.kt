@@ -80,7 +80,7 @@ object ApksArchiveBuilder {
     private data class Targeting(val splitName: String?, val kind: String, val abis: List<String>, val density: String?, val language: String?)
 
     private fun inspectTargeting(input: ApkArchiveInput): Targeting {
-        val split = input.role.removePrefix("base").let { if (it.isBlank()) null else it.substringAfter('_', it) }
+        val split = if (input.role == "base") null else input.role.substringAfter("split_", input.role).substringAfter("_", input.role)
         val nativeAbis = ZipFile(input.file).use { zip ->
             val result = linkedSetOf<String>()
             val entries = zip.entries()
