@@ -110,10 +110,6 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    val stagedItem = item.copy(
-                        baseApkPath = staged.first().absolutePath,
-                        splitApkPaths = staged.drop(1).map(File::getAbsolutePath)
-                    )
                     // Compatibility-first default: keep every installed APK component byte-for-byte.
                     // Rebuilding a split set into one APK requires re-signing and changes the
                     // publisher identity, which can break signature-bound APIs and updates.
@@ -122,7 +118,7 @@ class MainActivity : ComponentActivity() {
                     val exported = CompleteSplitPackageExporter.export(
                         item, staged, uri, contentResolver, this, control
                     )
-                    "Complete split package exported as an installable .apks set · \${exported.componentCount} original APK components preserved byte-for-byte · \${formatBytes(exported.componentBytes)} component data · \${formatBytes(exported.bytes)} archive · SHA-256 read-back verified · original publisher signing identity preserved.\n\nThis compatibility-first export retains the base APK and every installed split. Android installs the set together and validates package identity, split relationships and signing certificates. It is not a reconstructed universal single APK; features that were never installed on this device are not included."
+                    "Complete split package exported as an installable .apks set · ${exported.componentCount} original APK components preserved byte-for-byte · ${formatBytes(exported.componentBytes)} component data · ${formatBytes(exported.bytes)} archive · SHA-256 read-back verified · original publisher signing identity preserved.\n\nThis compatibility-first export retains the base APK and every installed split. Android installs the set together and validates package identity, split relationships and signing certificates. It is not a reconstructed universal single APK; features that were never installed on this device are not included."
                 }
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {
