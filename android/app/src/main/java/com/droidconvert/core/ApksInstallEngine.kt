@@ -100,6 +100,11 @@ object ApksInstallEngine {
             }
 
             val device = deviceSpec(context)
+            val deviceDensity = context.resources.displayMetrics.densityDpi
+            val deviceLocales = if (Build.VERSION.SDK_INT >= 24) {
+                val list = context.resources.configuration.locales
+                (0 until list.size()).map { list[it].toLanguageTag() }
+            } else @Suppress("DEPRECATION") listOf(context.resources.configuration.locale.toLanguageTag())
             val extracted = File(workspace, "selected").apply { mkdirs() }
             // _ALL_ asks bundletool to include feature modules as well as the base module.
             // ApkMatcher still filters each module's ABI, density, language and SDK variants.
@@ -112,7 +117,7 @@ object ApksInstallEngine {
                     .build()
                     .execute()
             } else {
-                DroidConvertApksFallback.extract(archive, extracted).map { it.toPath() }
+                DroidConvertApksFallback.extract(archive, extracted, Build.SUPPORTED_ABIS.toList(), deviceDensity, deviceLocales).map { it.toPath() }
             }
             require(paths.isNotEmpty()) { "No compatible APK variants were found for this device." }
 
