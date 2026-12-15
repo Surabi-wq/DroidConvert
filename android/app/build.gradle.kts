@@ -35,6 +35,8 @@ android {
 // DroidConvert only uses ExtractApksCommand; the embedded archive-mode DEX is not needed
 // and makes Android's D8/R8 reject the mixed .class/.dex program archive.
 val bundletoolRuntime by configurations.creating
+// Guava already contains ListenableFuture; exclude the legacy duplicate stub JAR.
+bundletoolRuntime.exclude(group = "com.google.guava", module = "listenablefuture")
 val bundletoolJarProvider = providers.provider {
     bundletoolRuntime.resolvedConfiguration.resolvedArtifacts.single {
         it.moduleVersion.id.group == "com.android.tools.build" &&
