@@ -35,6 +35,37 @@ class ApksArchiveBuilderTest {
         }
     }
 
+
+    @Test fun exportedDroidConvertApksArchiveIsAcceptedByInstallerFallback() {
+        val base = ApkTestFixture.create("base")
+        val split = ApkTestFixture.create("config", manifest = true)
+        val archive = File.createTempFile("droidconvert-test-", ".apks")
+        val extracted = File.createTempFile("droidconvert-extract-", "dir").apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            archive.outputStream().use { output ->
+                ApksArchiveBuilder.write(
+                    listOf(
+                        ApkArchiveInput("base", base),
+                        ApkArchiveInput("split_001_config.arm64_v8a", split)
+                    ),
+                    output
+                )
+            }
+            val components = DroidConvertApksFallback.extract(archive, extracted)
+            assertEquals(2, components.size)
+            assertTrue(File(extracted, "base.apk").readBytes().contentEquals(base.readBytes()))
+            assertTrue(components.single { it.name != "base.apk" }.readBytes().contentEquals(split.readBytes()))
+        } finally {
+            base.delete()
+            split.delete()
+            archive.delete()
+            extracted.deleteRecursively()
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsArchiveWithoutBase() {
         val split = ApkTestFixture.create("split", manifest = false)
