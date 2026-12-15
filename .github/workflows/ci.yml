@@ -191,10 +191,19 @@ jobs:
             test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
             test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "35"
             adb shell pm list packages --user 0 | grep -q '^package:'
+            adb logcat -c
             adb install -r artifacts/android/DroidConvert.apk
             adb shell monkey -p com.droidconvert 1
-            sleep 3
-            test -n "$(adb shell pidof com.droidconvert | tr -d '\\r')"
+            sleep 5
+            APP_PID="$(adb shell pidof com.droidconvert | tr -d '\\r')"
+            test -n "$APP_PID"
+            # A live process alone is insufficient: assert the launcher activity remains resumed
+            # and fail the job on an Android runtime crash during cold start.
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'com.droidconvert/.MainActivity'
+            if adb logcat -d -t 4000 | grep -E 'FATAL EXCEPTION|Process: com.droidconvert, PID:|Fatal signal' ; then
+              echo "DroidConvert emitted a fatal runtime error during cold start."
+              exit 1
+            fi
             # Connected Android instrumentation uses the debug test variant.
             # Remove the release-signed package before Gradle installs that test APK.
             adb uninstall com.droidconvert
