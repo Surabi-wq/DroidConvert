@@ -94,6 +94,42 @@ class ApksArchiveBuilderTest {
         }
     }
 
+
+    @Test fun installerFallbackSelectsMatchingDensityAndLocaleSplits() {
+        val base = ApkTestFixture.create("base")
+        val xxhdpi = ApkTestFixture.create("density", manifest = true)
+        val mdpi = ApkTestFixture.create("density-mdpi", manifest = true)
+        val english = ApkTestFixture.create("language-en", manifest = true)
+        val french = ApkTestFixture.create("language-fr", manifest = true)
+        val archive = File.createTempFile("droidconvert-config-", ".apks")
+        val extracted = File.createTempFile("droidconvert-config-out-", "dir").apply { delete(); mkdirs() }
+        try {
+            archive.outputStream().use { output ->
+                ApksArchiveBuilder.write(
+                    listOf(
+                        ApkArchiveInput("base", base),
+                        ApkArchiveInput("split_001_config.xxhdpi", xxhdpi),
+                        ApkArchiveInput("split_002_config.mdpi", mdpi),
+                        ApkArchiveInput("split_003_config.en", english),
+                        ApkArchiveInput("split_004_config.fr", french)
+                    ),
+                    output
+                )
+            }
+            val components = DroidConvertApksFallback.extract(
+                archive, extracted, listOf("arm64-v8a"), 420, listOf("en-US")
+            )
+            assertEquals(3, components.size)
+            assertTrue(components.any { it.readBytes().contentEquals(xxhdpi.readBytes()) })
+            assertTrue(components.any { it.readBytes().contentEquals(english.readBytes()) })
+            assertTrue(components.none { it.readBytes().contentEquals(mdpi.readBytes()) })
+            assertTrue(components.none { it.readBytes().contentEquals(french.readBytes()) })
+        } finally {
+            listOf(base, xxhdpi, mdpi, english, french, archive).forEach { it.delete() }
+            extracted.deleteRecursively()
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsArchiveWithoutBase() {
         val split = ApkTestFixture.create("split", manifest = false)
