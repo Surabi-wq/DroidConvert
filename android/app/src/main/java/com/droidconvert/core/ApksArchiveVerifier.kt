@@ -4,6 +4,7 @@ import java.io.InputStream
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
+import org.json.JSONObject
 
 data class ArchiveVerificationReceipt(
     val verifiedComponents: Int,
@@ -17,7 +18,8 @@ object ApksArchiveVerifier {
         val actual = linkedMapOf<String, String>()
         var totalBytes = 0L
         var manifestSeen = false
-        var manifestText = ""
+        var manifestJson: JSONObject? = null
+        val actualSizes = linkedMapOf<String, Long>()
 
         ZipInputStream(input.buffered()).use { zip ->
             while (true) {
@@ -35,7 +37,7 @@ object ApksArchiveVerifier {
                             require(manifest.size() + count <= 1024 * 1024) { "Archive manifest is unexpectedly large" }
                             manifest.write(buffer, 0, count)
                         }
-                        manifestText = manifest.toByteArray().toString(Charsets.UTF_8)
+                        manifestJson = JSONObject(manifest.toByteArray().toString(Charsets.UTF_8))
                     }
                     entry.name in expected.sha256ByEntry -> {
                         require(!actual.containsKey(entry.name)) { "Duplicate APK component entry" }
@@ -49,6 +51,7 @@ object ApksArchiveVerifier {
                             size += count
                         }
                         totalBytes += size
+                        actualSizes[entry.name] = size
                         actual[entry.name] = digest.digest().toHex()
                     }
                     else -> error("Unexpected archive entry: ${entry.name}")
@@ -59,10 +62,25 @@ object ApksArchiveVerifier {
 
         require(manifestSeen) { "Archive manifest is missing" }
         require(actual.keys == expected.sha256ByEntry.keys) { "Archive component set does not match export receipt" }
+
+        // Parse the manifest as JSON. Serialized-string matching is brittle across
+        // platform org.json implementations and can reject otherwise valid paths.
+        val componentArray = manifestJson?.optJSONArray("components")
+            ?: error("Archive manifest has no component inventory")
+        val manifestComponents = linkedMapOf<String, Pair<String, Long>>()
+        for (index in 0 until componentArray.length()) {
+            val component = componentArray.getJSONObject(index)
+            val path = component.getString("path")
+            require(!manifestComponents.containsKey(path)) { "Duplicate component in archive manifest: $path" }
+            manifestComponents[path] = component.getString("sha256") to component.getLong("size")
+        }
+        require(manifestComponents.keys == expected.sha256ByEntry.keys) {
+            "Manifest component set does not match exported APK entries"
+        }
         actual.forEach { (path, hash) ->
             require(hash == expected.sha256ByEntry[path]) { "APK component verification failed: $path" }
-            require(manifestText.contains("\"path\":\"$path\"")) { "Manifest is missing component: $path" }
-            require(manifestText.contains("\"sha256\":\"$hash\"")) { "Manifest hash mismatch: $path" }
+            require(manifestComponents[path]?.first == hash) { "Manifest hash mismatch: $path" }
+            require(manifestComponents[path]?.second == actualSizes[path]) { "Manifest size mismatch: $path" }
         }
         return ArchiveVerificationReceipt(actual.size, totalBytes, actual)
     }

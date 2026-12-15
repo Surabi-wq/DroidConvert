@@ -8,3 +8,8 @@
 -keep class com.reandroid.** { *; }
 # apksig performs provider/algorithm dispatch while signing and verifying rebuilt APKs.
 -keep class com.android.apksig.** { *; }
+
+# Bundletool APK-set targeting uses generated protobuf models and service-loaded helpers.
+-keep class com.android.tools.build.bundletool.** { *; }
+-keep class com.android.bundle.** { *; }
+-keep class com.google.protobuf.** { *; }

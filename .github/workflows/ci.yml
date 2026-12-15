@@ -1,11 +1,17 @@
 name: DroidConvert CI
-# CI verifies DroidConvert 0.8.2 experimental single and split APK reconstruction, split reconstruction fixture, unit tests, APK signing and emulator launch.
+# CI verifies DroidConvert 0.8.5 single-APK split reconstruction, split fixture installation/launch, unit tests, APK signing and emulator launch.
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
+# Keep the latest validation run for a branch; rapid fix commits should not
+# leave obsolete Android builds consuming the runner queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   android:
@@ -112,6 +118,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Sanitize and verify bundletool Android runtime archive
+        working-directory: android
+        shell: bash
+        run: |
+          gradle :app:sanitizeBundletoolArchiveDex
+          python3 - <<'PY'
+          import zipfile
+          path = "app/build/generated/bundletool/bundletool-1.17.2-android.jar"
+          with zipfile.ZipFile(path) as archive:
+              names = archive.namelist()
+          forbidden = [name for name in names
+                       if name.startswith("com/android/tools/build/bundletool/archive/dex/")
+                       and name.endswith(".dex")]
+          if forbidden:
+              raise SystemExit("Unused archive-mode DEX resources remain: " + ", ".join(forbidden))
+          print("Sanitized bundletool JAR verified; archive-mode DEX payload removed.")
+          PY
       - name: Build installable Android release package
         working-directory: android
         shell: bash
@@ -168,10 +191,19 @@ jobs:
             test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
             test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "35"
             adb shell pm list packages --user 0 | grep -q '^package:'
+            adb logcat -c
             adb install -r artifacts/android/DroidConvert.apk
             adb shell monkey -p com.droidconvert 1
-            sleep 3
-            test -n "$(adb shell pidof com.droidconvert | tr -d '\\r')"
+            sleep 5
+            APP_PID="$(adb shell pidof com.droidconvert | tr -d '\\r')"
+            test -n "$APP_PID"
+            # A live process alone is insufficient: assert the launcher activity remains resumed
+            # and fail the job on an Android runtime crash during cold start.
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'com.droidconvert/.MainActivity'
+            if adb logcat -d -t 4000 | grep -E 'FATAL EXCEPTION|Process: com.droidconvert, PID:|Fatal signal' ; then
+              echo "DroidConvert emitted a fatal runtime error during cold start."
+              exit 1
+            fi
             # Connected Android instrumentation uses the debug test variant.
             # Remove the release-signed package before Gradle installs that test APK.
             adb uninstall com.droidconvert
@@ -185,6 +217,18 @@ jobs:
             find /tmp/split-fixture-apks -type f -name '*.apk' -print0 | sort -z | xargs -0 adb install-multiple -r
             test "$(adb shell pm path com.droidconvert.splitfixture | wc -l)" -gt 1
             (cd android && gradle connectedAndroidTest)
+            # Verify the compatibility-first archive can be unpacked and installed as the original split set.
+            adb pull /sdcard/Download/fixture-original.apks /tmp/fixture-original.apks
+            test -s /tmp/fixture-original.apks
+            mkdir -p /tmp/fixture-original-apks
+            unzip -q /tmp/fixture-original.apks -d /tmp/fixture-original-apks
+            test "$(find /tmp/fixture-original-apks -type f -name '*.apk' | wc -l)" -gt 1
+            adb uninstall com.droidconvert.splitfixture
+            find /tmp/fixture-original-apks -type f -name '*.apk' -print0 | sort -z | xargs -0 adb install-multiple -r
+            adb shell monkey -p com.droidconvert.splitfixture 1
+            sleep 3
+            test -n "$(adb shell pidof com.droidconvert.splitfixture | tr -d '\\r')"
+            adb shell am force-stop com.droidconvert.splitfixture
             adb pull /sdcard/Android/data/com.droidconvert/files/fixture-reconstructed.apk /tmp/fixture-reconstructed.apk
             test -s /tmp/fixture-reconstructed.apk
             adb uninstall com.droidconvert
