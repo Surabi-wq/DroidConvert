@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
     private val accent get() = if (dark) Color.rgb(125,174,255) else Color.rgb(45,105,205)
     private val stroke get() = if (dark) Color.rgb(53,66,85) else Color.rgb(229,233,239)
 
-    private val savePackage = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { uri ->
+    private val savePackage = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val item = selected
         if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
         exportSelectedPackage(uri, item, pendingOutputName)
@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
         val control = newExportControl()
         activeExportControl = control
-        showExportProgress(if (item.isSplitPackage) "Reconstructing standalone APK…" else "Preparing APK export…")
+        showExportProgress(if (item.isSplitPackage) "Preserving and verifying all original split components…" else "Preparing original APK export…")
         worker.execute {
             var tempDir: File? = null
             try {
@@ -114,17 +114,15 @@ class MainActivity : ComponentActivity() {
                         baseApkPath = staged.first().absolutePath,
                         splitApkPaths = staged.drop(1).map(File::getAbsolutePath)
                     )
-                    val analysis = UniversalApkReconstructionEngine.inspectInstalled(stagedItem, this)
-                    val plan = SmartBuildEngine.planInstalled(stagedItem, analysis)
-                    require(plan.route == SmartBuildRoute.RECONSTRUCT_STANDALONE_APK) {
-                        "${plan.title}\n${plan.explanation}\n\n${analysis.toUserReport()}"
-                    }
-                    val rebuilt = AntiSplitReconstructionEngine.build(
-                        item, staged, this, File(tempDir, "build"), control
+                    // Compatibility-first default: keep every installed APK component byte-for-byte.
+                    // Rebuilding a split set into one APK requires re-signing and changes the
+                    // publisher identity, which can break signature-bound APIs and updates.
+                    // A complete .apks set is installable by PackageInstaller and retains the
+                    // original publisher signature across base and split components.
+                    val exported = CompleteSplitPackageExporter.export(
+                        item, staged, uri, contentResolver, this, control
                     )
-                    val portability = ApkPortabilityAnalyzer.analyze(rebuilt.output, this, item)
-                    val exported = ApkExporter.export(rebuilt.output, uri, contentResolver, control)
-                    "Standalone APK reconstructed with ARSCLib · ${rebuilt.componentCount} source components · ${rebuilt.dexCount} DEX files · ${rebuilt.dexClassCount} DEX classes · ${rebuilt.dexMethodCount} methods · ${rebuilt.dexFieldCount} fields · ${rebuilt.crossComponentDependencyCount} cross-split class links · ${rebuilt.unresolvedPackageTypeReferences} unresolved in-package references recorded · ${if (rebuilt.unresolvedPackageTypeReferences > 0) "optional/on-demand code references may affect features not installed on this device" else "no unresolved in-package references found"} · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(exported.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}.\n\nCross-device compatibility audit:\n${portability.toUserReport()}"
+                    "Complete split package exported as an installable .apks set · \${exported.componentCount} original APK components preserved byte-for-byte · \${formatBytes(exported.componentBytes)} component data · \${formatBytes(exported.bytes)} archive · SHA-256 read-back verified · original publisher signing identity preserved.\n\nThis compatibility-first export retains the base APK and every installed split. Android installs the set together and validates package identity, split relationships and signing certificates. It is not a reconstructed universal single APK; features that were never installed on this device are not included."
                 }
                 addHistory(outputName, uri.toString(), true, summary)
                 runOnUiThread {
@@ -364,7 +362,7 @@ class MainActivity : ComponentActivity() {
             .trim('_', '.', ' ')
             .take(64)
             .ifBlank { "Application" }
-        return "${label}.apk"
+        return "${label}.${if (item.isSplitPackage) "apks" else "apk"}"
     }
 
     private fun visiblePackages(): List<InstalledPackage> = apps.filter {
@@ -394,7 +392,7 @@ class MainActivity : ComponentActivity() {
             if (item.inventoryWarnings.isNotEmpty()) {
                 append("\n\nInventory warnings\n").append(item.inventoryWarnings.joinToString("\n"))
             }
-            if (item.isSplitPackage) append("\n\nExport format\nDroidConvert attempts to reconstruct one standalone APK from the installed components. The original app is not modified. If reconstruction cannot be validated, no export file is created.")
+            if (item.isSplitPackage) append("\n\nExport format\nCompatibility-first: complete .apks archive containing the original base and every installed split, byte-for-byte, retaining the original publisher signing identity. Android installs the full set together. This is not a single universal APK.")
             append("\n\nNative ABIs\n").append(item.nativeAbis.sorted().ifEmpty { listOf("No native libraries detected") }.joinToString(", "))
         }
         AlertDialog.Builder(this).setTitle("Application details").setMessage(details)
@@ -459,9 +457,13 @@ class MainActivity : ComponentActivity() {
             c.addView(text(fileName, 14f, true, ink))
             c.addView(text(when (outcome) { "cancelled" -> "Cancelled"; "completed" -> "Completed"; else -> "Failed" }, 12f, true, when (outcome) { "cancelled" -> muted; "completed" -> Color.rgb(35, 150, 105); else -> Color.rgb(205, 75, 75) }))
             c.addView(text(stamp, 11f, false, muted)); c.addView(text(item.optString("message"), 11f, false, muted))
-            if (success && fileName.endsWith(".apk", ignoreCase = true)) {
-                c.addView(button("Install APK") { installExportedFile(item.optString("destination"), fileName) })
-                c.addView(button("Open APK") { openExportedFile(item.optString("destination"), fileName) })
+            if (success && (fileName.endsWith(".apk", ignoreCase = true) || fileName.endsWith(".apks", ignoreCase = true))) {
+                c.addView(button(if (fileName.endsWith(".apks", ignoreCase = true)) "Install complete split package" else "Install APK") {
+                    installExportedFile(item.optString("destination"), fileName)
+                })
+                if (fileName.endsWith(".apk", ignoreCase = true)) {
+                    c.addView(button("Open APK") { openExportedFile(item.optString("destination"), fileName) })
+                }
             }
             rows.addView(c); rows.addView(space(9))
         }
@@ -488,8 +490,11 @@ class MainActivity : ComponentActivity() {
         busy(true, "Preparing package installation…")
         worker.execute {
             try {
-                require(fileName.endsWith(".apk", ignoreCase = true)) { "Only standalone .apk files can be installed from export history." }
-                ApkPackageInstaller.install(this, uri, false)
+                val splitArchive = fileName.endsWith(".apks", ignoreCase = true)
+                require(splitArchive || fileName.endsWith(".apk", ignoreCase = true)) {
+                    "Unsupported export format. Choose a standalone .apk or complete .apks package."
+                }
+                ApkPackageInstaller.install(this, uri, splitArchive)
                 runOnUiThread {
                     busy(false, "Installation handed to Android")
                     message(
@@ -510,7 +515,7 @@ class MainActivity : ComponentActivity() {
         if (destination.isBlank()) { message("File location unavailable", "This history record does not contain a destination URI."); return }
         val uri = runCatching { android.net.Uri.parse(destination) }.getOrNull()
         if (uri == null) { message("Invalid file location", "The saved destination URI could not be read."); return }
-        if (!fileName.endsWith(".apk", ignoreCase = true)) { message("Unsupported file", "DroidConvert only opens standalone APK files."); return }
+        if (!fileName.endsWith(".apk", ignoreCase = true)) { message("Unsupported file", "Only standalone .apk files can be opened directly. Install .apks exports from Export history so Android receives all split components together."); return }
         val mimeType = "application/vnd.android.package-archive"
         val viewIntent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, mimeType); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         try { startActivity(Intent.createChooser(viewIntent, "Open " + fileName)) }
@@ -539,14 +544,14 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, SystemAccessActivity::class.java))
         }
         info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
-        info("Export verification","Only one standalone APK is saved after validation.","Single-APK installations preserve their original bytes and signature. Split installations are reconstructed from their installed components, then checked for package identity, DEX, native libraries, and APK signature. If validation fails, partial output is deleted.")
+        info("Export verification","Original signing identity and complete installed component set take priority.","Single APK files are copied byte-for-byte. Split installations are exported as .apks with every installed component and original signature preserved, then read back and SHA-256 verified before the export is reported as complete.")
         val inventory = PackageInventory(this)
         val visibility = if (inventory.hasBroadPackageVisibility()) "Broad package visibility available" else "Limited to packages visible through Android queries"
         info("Package inventory access",visibility,"On Android 11+, complete inventory requires QUERY_ALL_PACKAGES. Google Play requires an approved Permissions Declaration for eligible core use cases; the launcher-query fallback cannot show every installed package.")
         val installPermission = if (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) "Allowed by Android" else "Not allowed yet"
         info("Package installation permission",installPermission,"Enable Allow from this source in Android Settings before using Install package. Android always controls the final confirmation and compatibility checks.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
-        info("Version","DroidConvert 0.8.0","APK tunggal asli diekspor tanpa perubahan. Komponen split yang terpasang digabung secara struktural dengan ARSCLib menjadi satu APK dan hanya disimpan setelah validasi berhasil. Fitur on-demand yang belum terpasang tidak dapat dipulihkan; aplikasi dengan proteksi atau pemeriksaan sertifikat dapat menolak hasil rekonstruksi.")
+        info("Version","DroidConvert 0.8.4","APK tunggal disalin byte-for-byte dengan sertifikat penerbit asli. Aplikasi split diekspor sebagai .apks lengkap agar seluruh komponen dan identitas penandatangan asli tetap utuh; Android memasang seluruh set melalui satu sesi PackageInstaller. Rekonstruksi menjadi satu APK bukan jalur default karena memerlukan sertifikat baru dan dapat merusak integrasi yang bergantung pada tanda tangan penerbit.")
     }
     private fun scan() {
         busy(true,"Scanning installed applications…")
