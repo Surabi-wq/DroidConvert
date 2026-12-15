@@ -10,8 +10,8 @@ android {
         applicationId = "com.droidconvert"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.8.5"
+        versionCode = 18
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
@@ -34,6 +34,8 @@ dependencies {
     // Binary split/resource merger (Apache-2.0) and Android APK signing/verification.
     implementation("io.github.reandroid:ARSCLib:1.4.0")
     implementation("com.android.tools.build:apksig:8.7.3")
+    // Official bundletool APK-set parser and device-targeting matcher.
+    implementation("com.android.tools.build:bundletool:1.17.2")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
