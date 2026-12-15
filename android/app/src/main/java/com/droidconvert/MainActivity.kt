@@ -63,9 +63,10 @@ class MainActivity : ComponentActivity() {
                 val shizuku = ShizukuFileAccessSession.current()
                 val summary = if (!item.isSplitPackage) {
                     val installedSource = File(item.baseApkPath)
-                    var temporaryCopy: File? = null
                     val source = if (installedSource.isFile && installedSource.canRead()) installedSource else {
-                        File(cacheDir, "droidconvert-single-${item.packageName.replace('.', '_')}.apk").also { destination ->
+                        tempDir = File(cacheDir, "single-export-${System.nanoTime()}")
+                        require(tempDir!!.mkdirs()) { "Cannot create private APK staging directory." }
+                        File(tempDir, "source.apk").also { destination ->
                             if (rootAvailable) {
                                 rootManager.copyFileTo(item.baseApkPath, destination) { control.cancelled.get() }
                             } else {
@@ -74,7 +75,6 @@ class MainActivity : ComponentActivity() {
                                 )
                                 service.copyFileTo(item.baseApkPath, destination) { control.cancelled.get() }
                             }
-                            temporaryCopy = destination
                         }
                     }
                     // A single APK is already a complete installable artifact. Preserve its
