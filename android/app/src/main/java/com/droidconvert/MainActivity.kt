@@ -77,22 +77,15 @@ class MainActivity : ComponentActivity() {
                             temporaryCopy = destination
                         }
                     }
-                    tempDir = File(cacheDir, "rebuild-single-${item.packageName.replace('.', '_')}-${System.nanoTime()}")
-                    require(tempDir!!.mkdirs()) { "Cannot create standalone reconstruction workspace." }
-                    try {
-                        val stagedItem = item.copy(
-                            baseApkPath = source.absolutePath,
-                            splitApkPaths = emptyList()
-                        )
-                        val rebuilt = AntiSplitReconstructionEngine.build(
-                            stagedItem, listOf(source), this, File(tempDir, "build"), control
-                        )
-                        val portability = ApkPortabilityAnalyzer.analyze(rebuilt.output, this, stagedItem)
-                        val result = ApkExporter.export(rebuilt.output, uri, contentResolver, control)
-                        "Experimental standalone APK reconstruction with ARSCLib · original single APK source · rebuilt manifest/resources/DEX/native payload · ${rebuilt.dexCount} DEX files · ${rebuilt.nativeLibraries.size} native libraries · ${formatBytes(result.bytes)} · SHA-256 verified · new signer SHA-256 ${rebuilt.signerSha256}.\n\nCross-device compatibility audit:\n${portability.toUserReport()}\n\nThe rebuilt APK is re-signed with DroidConvert's export certificate. Signature-bound services, privileged system permissions and OEM integrations may behave differently."
-                    } finally {
-                        temporaryCopy?.delete()
-                    }
+                    // A single APK is already a complete installable artifact. Preserve its
+                    // original bytes and signer by default: rebuilding it with a new certificate
+                    // can break signature-protected APIs, OEM integrations and update identity.
+                    // Structural reconstruction remains reserved for actual split packages.
+                    val result = ApkExporter.export(source, uri, contentResolver, control)
+                    val portabilityReport = runCatching {
+                        ApkPortabilityAnalyzer.analyze(source, this, item).toUserReport()
+                    }.getOrElse { "Compatibility audit unavailable: ${it.message ?: "unknown diagnostic error"}. The byte-preserving APK export itself completed and its SHA-256 was verified." }
+                    "Single APK exported byte-for-byte without re-signing · original publisher signature preserved · ${formatBytes(result.bytes)} · SHA-256 verified.\n\nCross-device compatibility audit (diagnostic only):\n$portabilityReport\n\nThis export preserves the original APK; device-specific libraries, hardware requirements, privileged permissions and OEM services remain properties of the original application."
                 } else {
                     require(item.splitApkNames.size == item.splitApkPaths.size) {
                         "PackageManager did not provide a complete split-name mapping."
