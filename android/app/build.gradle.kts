@@ -67,8 +67,10 @@ val sanitizeBundletoolArchiveDex = tasks.register("sanitizeBundletoolArchiveDex"
                     val isArchiveModeDex = entry.name.startsWith(
                         "com/android/tools/build/bundletool/archive/dex/"
                     ) && entry.name.endsWith(".dex")
-                    if (isArchiveModeDex) {
-                        removedDexEntries++
+                    val isUnusedR8ServiceDescriptor =
+                        entry.name.startsWith("META-INF/services/com.android.tools.r8.")
+                    if (isArchiveModeDex || isUnusedR8ServiceDescriptor) {
+                        if (isArchiveModeDex) removedDexEntries++
                         continue
                     }
                     val copy = ZipEntry(entry.name).apply {
@@ -107,6 +109,8 @@ dependencies {
     implementation(bundletoolTransitiveArtifacts)
     implementation(files(sanitizedBundletoolJar).builtBy(sanitizeBundletoolArchiveDex))
     testImplementation("junit:junit:4.13.2")
+    // Android's org.json stub throws in local JVM tests; use the real implementation for tests.
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
