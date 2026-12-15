@@ -203,13 +203,15 @@ object ApksInstallEngine {
         val density = Regex("(ldpi|mdpi|tvdpi|hdpi|xhdpi|xxhdpi|xxxhdpi)").find(lower)?.value
         val language = Regex("(?:^|[._-])([a-z]{2,3}(?:[-_][a-z]{2})?)(?:$|[._-])")
             .find(name.lowercase(Locale.ROOT))?.groupValues?.getOrNull(1)
+        val isConfigSplit = name.startsWith("config.", true) ||
+            name.contains(".config.", ignoreCase = true)
         return ApksComponent(file, split, info.packageName, version, signer, file.length(),
             when {
                 split == null -> "BASE"
-                lower.contains("abi") || abi != null -> "ABI"
+                isConfigSplit && abi != null -> "ABI"
                 density != null -> "DENSITY"
                 language != null -> "LANGUAGE"
-                name.startsWith("config.", true) -> "CONFIGURATION"
+                isConfigSplit -> "CONFIGURATION"
                 else -> "FEATURE"
             }, abi, density, language)
     }
