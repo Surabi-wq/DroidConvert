@@ -82,6 +82,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun installPreparedApks(plan: ApksInstallPlan) {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            AlertDialog.Builder(this)
+                .setTitle("Allow package installation")
+                .setMessage("Android requires DroidConvert to be authorized as an installation source. Enable this permission in Settings, then select the APKS file again to continue.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Open Settings") { _, _ ->
+                    runCatching {
+                        startActivity(Intent(
+                            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            android.net.Uri.parse("package:$packageName")
+                        ))
+                    }.onFailure { message("Permission settings unavailable", it.message ?: "Open Android Settings and allow installs from DroidConvert.") }
+                }
+                .show()
+            return
+        }
         status.text = "Preparing Android PackageInstaller session…"
         progress.visibility = View.VISIBLE
         worker.execute {
