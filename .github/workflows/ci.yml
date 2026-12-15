@@ -7,6 +7,12 @@ on:
   pull_request:
     branches: [main]
 
+# Keep the latest validation run for a branch; rapid fix commits should not
+# leave obsolete Android builds consuming the runner queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android:
     runs-on: ubuntu-latest
