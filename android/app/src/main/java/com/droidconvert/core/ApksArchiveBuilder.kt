@@ -16,7 +16,7 @@ data class ArchiveReceipt(val bytesWritten: Long, val components: Int, val sha25
  * The manifest records split targeting metadata so a different device can select compatible components.
  */
 object ApksArchiveBuilder {
-    fun write(inputs: List<ApkArchiveInput>, destination: OutputStream, control: ExportControl = ExportControl()): ArchiveReceipt {
+    fun write(inputs: List<ApkArchiveInput>, destination: OutputStream, control: ExportControl = ExportControl(), sourceDevice: JSONObject = JSONObject()): ArchiveReceipt {
         require(inputs.isNotEmpty()) { "At least one APK component is required" }
         require(inputs.count { it.role == "base" } == 1) { "Exactly one base APK is required" }
         require(inputs.map { it.role }.distinct().size == inputs.size) { "Component roles must be unique" }
@@ -68,6 +68,7 @@ object ApksArchiveBuilder {
                 put("components", org.json.JSONArray(manifestItems))
                 put("targetingMetadata", "abi,density,language,split")
                 put("sourceScope", "installed-components-only")
+                put("sourceDevice", sourceDevice)
             }
             zip.putNextEntry(ZipEntry("droidconvert-manifest.json"))
             zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
