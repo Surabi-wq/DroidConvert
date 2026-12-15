@@ -74,7 +74,10 @@ val sanitizeBundletoolArchiveDex = tasks.register("sanitizeBundletoolArchiveDex"
                     ) && entry.name.endsWith(".dex")
                     val isUnusedR8ServiceDescriptor =
                         entry.name.startsWith("META-INF/services/com.android.tools.r8.")
-                    if (isArchiveModeDex || isUnusedR8ServiceDescriptor) {
+                    // Bundletool fat JAR embeds SLF4J API classes; Android also gets
+                    // the canonical API through slf4j-nop, so remove this duplicate.
+                    val isEmbeddedSlf4jApi = entry.name.startsWith("org/slf4j/")
+                    if (isArchiveModeDex || isUnusedR8ServiceDescriptor || isEmbeddedSlf4jApi) {
                         if (isArchiveModeDex) removedDexEntries++
                         continue
                     }
