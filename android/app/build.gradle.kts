@@ -1,3 +1,7 @@
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -26,6 +30,53 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+// Bundletool is distributed as a fat JAR containing archived-APK DEX payloads.
+// DroidConvert only uses ExtractApksCommand; the embedded archive-mode DEX is not needed
+// and makes Android's D8/R8 reject the mixed .class/.dex program archive.
+val bundletoolArchive by configurations.creating {
+    isTransitive = false
+}
+val bundletoolJarProvider = providers.provider { bundletoolArchive.singleFile }
+val sanitizedBundletoolJar = layout.buildDirectory.file(
+    "generated/bundletool/bundletool-1.17.2-android.jar"
+)
+val sanitizeBundletoolArchiveDex = tasks.register("sanitizeBundletoolArchiveDex") {
+    inputs.file(bundletoolJarProvider)
+    outputs.file(sanitizedBundletoolJar)
+    doLast {
+        val source = bundletoolJarProvider.get()
+        val destination = sanitizedBundletoolJar.get().asFile
+        destination.parentFile.mkdirs()
+        var removedDexEntries = 0
+        ZipFile(source).use { archive ->
+            ZipOutputStream(destination.outputStream().buffered()).use { output ->
+                val entries = archive.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    val isArchiveModeDex = entry.name.startsWith(
+                        "com/android/tools/build/bundletool/archive/dex/"
+                    ) && entry.name.endsWith(".dex")
+                    if (isArchiveModeDex) {
+                        removedDexEntries++
+                        continue
+                    }
+                    val copy = ZipEntry(entry.name).apply {
+                        if (entry.time >= 0L) time = entry.time
+                        comment = entry.comment
+                        extra = entry.extra
+                    }
+                    output.putNextEntry(copy)
+                    archive.getInputStream(entry).use { it.copyTo(output) }
+                    output.closeEntry()
+                }
+            }
+        }
+        check(removedDexEntries > 0) {
+            "Expected bundletool's unused archive-mode DEX payload was not found; refusing an unverified Android JAR."
+        }
+    }
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
@@ -34,8 +85,10 @@ dependencies {
     // Binary split/resource merger (Apache-2.0) and Android APK signing/verification.
     implementation("io.github.reandroid:ARSCLib:1.4.0")
     implementation("com.android.tools.build:apksig:8.7.3")
-    // Official bundletool APK-set parser and device-targeting matcher.
-    implementation("com.android.tools.build:bundletool:1.17.2")
+    // Official bundletool APK-set parser and device-targeting matcher. Strip only its
+    // unused archive-mode DEX payload; retain the Java implementation and all other resources.
+    bundletoolArchive("com.android.tools.build:bundletool:1.17.2")
+    implementation(files(sanitizedBundletoolJar).builtBy(sanitizeBundletoolArchiveDex))
     // Bundletool exposes these types in its public command and protobuf APIs.
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("com.google.protobuf:protobuf-java:3.25.5")
