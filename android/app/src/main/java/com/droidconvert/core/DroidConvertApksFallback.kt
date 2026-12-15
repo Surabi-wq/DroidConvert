@@ -94,7 +94,7 @@ internal object DroidConvertApksFallback {
         val base = entries.filter { it.getString("path") == "base.apk" }
         val splits = entries.filter { it.getString("path") != "base.apk" }
         fun moduleKey(component: JSONObject): String {
-            val split = component.optString("splitName")
+            val split = component.optionalNonBlankString("splitName").orEmpty()
             return if (split.contains(".config.")) split.substringBefore(".config.") else ""
         }
 
@@ -132,26 +132,50 @@ internal object DroidConvertApksFallback {
         val abiCompatible = retainedModules + selectedAbiVariants
 
         // Density variants are selected independently for base/config and each feature module.
-        val densityCandidates = abiCompatible.filter { it.optString("density").isNotBlank() }
-        val densitySelected = if (densityDpi <= 0) emptyList() else densityCandidates
-            .groupBy(::moduleKey).values.mapNotNull { group ->
+        // JSONObject.NULL can stringify to the literal "null" on Android. Never
+        // use isNotBlank() alone for optional targeting metadata or ordinary
+        // feature/ABI splits will be mistaken for density and language variants.
+        val densityCandidates = abiCompatible.filter { it.optionalNonBlankString("density") != null }
+        val densitySelected = when {
+            densityDpi <= 0 -> densityCandidates
+            else -> densityCandidates.groupBy(::moduleKey).values.mapNotNull { group ->
                 val target = densityBucket(densityDpi)
                 group.minByOrNull {
-                    kotlin.math.abs(densityValue(it.optString("density")) - densityValue(target))
+                    kotlin.math.abs(
+                        densityValue(it.optionalNonBlankString("density").orEmpty()) -
+                            densityValue(target)
+                    )
                 }
             }
+        }
 
-        val languageCandidates = abiCompatible.filter { it.optString("language").isNotBlank() }
-        val languageSelected = languageCandidates.filter { component ->
-            val language = component.optString("language").replace('_', '-').lowercase(Locale.ROOT)
-            locales.any { locale ->
-                val tag = locale.replace('_', '-').lowercase(Locale.ROOT)
-                tag == language || tag.startsWith("$language-") || language.startsWith("$tag-")
-            }
+        val languageCandidates = abiCompatible.filter { it.optionalNonBlankString("language") != null }
+        val languageSelected = if (locales.isEmpty()) {
+            languageCandidates
+        } else languageCandidates.filter { component ->
+            val language = canonicalLanguage(component.optionalNonBlankString("language").orEmpty())
+            locales.any { locale -> canonicalLanguage(locale) == language }
         }
         val specialPaths = (densityCandidates + languageCandidates).map { it.getString("path") }.toSet()
         val retained = abiCompatible.filter { it.getString("path") !in specialPaths }
         return base + retained + densitySelected + languageSelected
+    }
+
+    private fun JSONObject.optionalNonBlankString(name: String): String? {
+        if (!has(name) || isNull(name)) return null
+        return optString(name).takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    /** Android historically used "in" for Indonesian before the modern "id" code. */
+    private fun canonicalLanguage(value: String): String {
+        val normalized = value.replace('_', '-').lowercase(Locale.ROOT)
+        val language = normalized.removePrefix("b+").substringBefore('+').substringBefore('-')
+        return when (language) {
+            "in" -> "id"
+            "iw" -> "he"
+            "ji" -> "yi"
+            else -> language
+        }
     }
 
     private fun densityBucket(dpi: Int): String = when {
