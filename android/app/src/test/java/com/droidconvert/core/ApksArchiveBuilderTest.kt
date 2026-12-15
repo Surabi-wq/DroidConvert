@@ -215,6 +215,37 @@ class ApksArchiveBuilderTest {
         }
     }
 
+    @Test fun installerFallbackMapsLegacyIndonesianSplitToModernLocale() {
+        val base = ApkTestFixture.create("base")
+        val indonesian = ApkTestFixture.create("language-in", manifest = true)
+        val archive = File.createTempFile("droidconvert-language-in-", ".apks")
+        val extracted = File.createTempFile("droidconvert-language-in-out-", "dir").apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            archive.outputStream().use { output ->
+                ApksArchiveBuilder.write(
+                    listOf(
+                        ApkArchiveInput("base", base),
+                        ApkArchiveInput("split_001_config.in", indonesian)
+                    ),
+                    output
+                )
+            }
+            val components = DroidConvertApksFallback.extract(
+                archive, extracted, listOf("arm64-v8a"), 420, listOf("id-ID")
+            )
+            assertEquals(2, components.size)
+            assertTrue(components.any { it.readBytes().contentEquals(indonesian.readBytes()) })
+        } finally {
+            base.delete()
+            indonesian.delete()
+            archive.delete()
+            extracted.deleteRecursively()
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsArchiveWithoutBase() {
         val split = ApkTestFixture.create("split", manifest = false)
