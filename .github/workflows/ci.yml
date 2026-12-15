@@ -1,5 +1,5 @@
 name: DroidConvert CI
-# CI verifies DroidConvert 0.8.2 experimental single and split APK reconstruction, split reconstruction fixture, unit tests, APK signing and emulator launch.
+# CI verifies DroidConvert 0.8.4 compatibility-first split archives and experimental reconstruction, split reconstruction fixture, unit tests, APK signing and emulator launch.
 
 on:
   push:
@@ -185,6 +185,18 @@ jobs:
             find /tmp/split-fixture-apks -type f -name '*.apk' -print0 | sort -z | xargs -0 adb install-multiple -r
             test "$(adb shell pm path com.droidconvert.splitfixture | wc -l)" -gt 1
             (cd android && gradle connectedAndroidTest)
+            # Verify the compatibility-first archive can be unpacked and installed as the original split set.
+            adb pull /sdcard/Download/fixture-original.apks /tmp/fixture-original.apks
+            test -s /tmp/fixture-original.apks
+            mkdir -p /tmp/fixture-original-apks
+            unzip -q /tmp/fixture-original.apks -d /tmp/fixture-original-apks
+            test "$(find /tmp/fixture-original-apks -type f -name '*.apk' | wc -l)" -gt 1
+            adb uninstall com.droidconvert.splitfixture
+            find /tmp/fixture-original-apks -type f -name '*.apk' -print0 | sort -z | xargs -0 adb install-multiple -r
+            adb shell monkey -p com.droidconvert.splitfixture 1
+            sleep 3
+            test -n "$(adb shell pidof com.droidconvert.splitfixture | tr -d '\\r')"
+            adb shell am force-stop com.droidconvert.splitfixture
             adb pull /sdcard/Android/data/com.droidconvert/files/fixture-reconstructed.apk /tmp/fixture-reconstructed.apk
             test -s /tmp/fixture-reconstructed.apk
             adb uninstall com.droidconvert
