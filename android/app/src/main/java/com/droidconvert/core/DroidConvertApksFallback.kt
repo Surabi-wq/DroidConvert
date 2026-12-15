@@ -93,27 +93,38 @@ internal object DroidConvertApksFallback {
     ): List<JSONObject> {
         val base = entries.filter { it.getString("path") == "base.apk" }
         val splits = entries.filter { it.getString("path") != "base.apk" }
-        val declaredAbiVariants = splits.flatMap { component ->
-            val abis = component.optJSONArray("abis") ?: return@flatMap emptyList()
-            (0 until abis.length()).map { abis.getString(it) }
-        }.distinct()
-        // Android prefers the first ABI in Build.SUPPORTED_ABIS; do not install multiple
-        // mutually exclusive ABI configuration splits into the same package session.
-        val chosenAbi = supportedAbis.firstOrNull { it in declaredAbiVariants }
-        val abiCompatible = splits.filter { component ->
-            val abis = component.optJSONArray("abis")
-            val required = if (abis == null) emptyList() else
+        fun moduleKey(component: JSONObject): String {
+            val split = component.optString("splitName")
+            return if (split.contains(".config.")) split.substringBefore(".config.") else ""
+        }
+
+        // Each feature module may have its own ABI variants. Pick the first ABI
+        // supported by the receiving device separately for each module.
+        val abiGroups = splits.groupBy(::moduleKey)
+        val abiCompatible = abiGroups.values.flatMap { group ->
+            val declared = group.flatMap { component ->
+                val abis = component.optJSONArray("abis") ?: return@flatMap emptyList()
                 (0 until abis.length()).map { abis.getString(it) }
-            required.isEmpty() || chosenAbi == null || chosenAbi in required
-        }
-        val densityCandidates = abiCompatible.filter { it.optString("density").isNotBlank() }
-        val densitySelected = if (densityCandidates.isEmpty() || densityDpi <= 0) emptyList() else {
-            val target = densityBucket(densityDpi)
-            val chosen = densityCandidates.minByOrNull {
-                kotlin.math.abs(densityValue(it.optString("density")) - densityValue(target))
+            }.distinct()
+            val chosen = supportedAbis.firstOrNull { it in declared }
+            group.filter { component ->
+                val abis = component.optJSONArray("abis")
+                val required = if (abis == null) emptyList() else
+                    (0 until abis.length()).map { abis.getString(it) }
+                required.isEmpty() || chosen == null || chosen in required
             }
-            listOfNotNull(chosen)
         }
+
+        // Density variants are selected independently for base/config and each feature module.
+        val densityCandidates = abiCompatible.filter { it.optString("density").isNotBlank() }
+        val densitySelected = if (densityDpi <= 0) emptyList() else densityCandidates
+            .groupBy(::moduleKey).values.mapNotNull { group ->
+                val target = densityBucket(densityDpi)
+                group.minByOrNull {
+                    kotlin.math.abs(densityValue(it.optString("density")) - densityValue(target))
+                }
+            }
+
         val languageCandidates = abiCompatible.filter { it.optString("language").isNotBlank() }
         val languageSelected = languageCandidates.filter { component ->
             val language = component.optString("language").replace('_', '-').lowercase(Locale.ROOT)
