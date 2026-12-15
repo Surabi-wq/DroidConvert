@@ -103,6 +103,9 @@ dependencies {
     // Binary split/resource merger (Apache-2.0) and Android APK signing/verification.
     implementation("io.github.reandroid:ARSCLib:1.4.0")
     implementation("com.android.tools.build:apksig:8.7.3")
+    // Bundletool uses the SLF4J 1.7 API; provide a no-op Android-safe binding so
+    // LoggerFactory.bind() does not fail at runtime or during R8 missing-class checks.
+    implementation("org.slf4j:slf4j-nop:1.7.36")
     // Official bundletool APK-set parser and device-targeting matcher. Strip only its
     // unused archive-mode DEX payload; retain the Java implementation and all other resources.
     bundletoolRuntime("com.android.tools.build:bundletool:1.17.2")
