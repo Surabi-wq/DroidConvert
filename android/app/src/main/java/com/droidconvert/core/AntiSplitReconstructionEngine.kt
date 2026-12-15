@@ -60,13 +60,18 @@ object AntiSplitReconstructionEngine {
         componentFiles.forEach { file ->
             control.checkCancelled()
             ApkSourceValidator.validate(file, requireManifest = true)
-            val info = packageArchiveInfo(context, file) ?: error("PackageManager cannot parse component ${file.name}.")
-            require(info.packageName == item.packageName) { "Package mismatch in ${file.name}: ${info.packageName}." }
-            val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
-            require(version == item.versionCode) { "Version mismatch in ${file.name}: $version." }
-            val signatures = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
-            require(!signatures.isNullOrEmpty()) { "No signing certificate found in ${file.name}." }
-            signerSets += signatures.map { sha256(it.toByteArray()) }.sorted().joinToString(",")
+            // PackageManager.getPackageArchiveInfo is not reliable for installed
+            // configuration split APKs on all Android/OEM builds (for example
+            // split_config.in.apk). Verify each APK's actual signing block here;
+            // ARSCLib validates package name and version from every binary manifest
+            // immediately after loading the complete staged split set below.
+            val verification = ApkVerifier.Builder(file).build().verify()
+            require(verification.isVerified) {
+                "APK signature verification failed for ${file.name}: ${verification.errors.joinToString("; ")}"
+            }
+            val certificates = verification.signerCertificates
+            require(certificates.isNotEmpty()) { "No signing certificate found in ${file.name}." }
+            signerSets += certificates.map { sha256(it.encoded) }.sorted().joinToString(",")
         }
         require(signerSets.distinct().size == 1) { "Installed components have inconsistent signing certificates." }
 
