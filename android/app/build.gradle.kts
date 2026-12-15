@@ -36,6 +36,10 @@ dependencies {
     implementation("com.android.tools.build:apksig:8.7.3")
     // Official bundletool APK-set parser and device-targeting matcher.
     implementation("com.android.tools.build:bundletool:1.17.2")
+    // Bundletool exposes these types in its public command and protobuf APIs.
+    implementation("com.google.guava:guava:33.3.1-android")
+    implementation("com.google.protobuf:protobuf-java:3.25.5")
+    implementation("com.google.protobuf:protobuf-java-util:3.25.5")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
