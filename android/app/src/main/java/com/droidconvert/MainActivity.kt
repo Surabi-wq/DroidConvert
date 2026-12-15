@@ -382,7 +382,7 @@ class MainActivity : ComponentActivity() {
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20),dp(14),dp(20),dp(14)); setBackgroundColor(surface) }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brand.addView(text("DroidConvert",21f,true,ink))
-        brand.addView(text("APK WORKSPACE · 0.9.1",10f,true,muted))
+        brand.addView(text("APK WORKSPACE · 0.9.2",10f,true,muted))
         header.addView(brand, LinearLayout.LayoutParams(0,-2,1f))
         header.addView(Button(this).apply {
             text = "⚙ Settings"
