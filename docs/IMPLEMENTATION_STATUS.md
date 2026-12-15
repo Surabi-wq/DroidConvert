@@ -1,7 +1,7 @@
 # DroidConvert implementation status
 
 Last updated: 15 December 2026
-Target: DroidConvert 0.9.0 — APKS installer plus single-APK export
+Target: DroidConvert 0.9.1 — APKS installer plus byte-preserving split archive export
 
 ## Implemented in source
 
@@ -12,7 +12,7 @@ Target: DroidConvert 0.9.0 — APKS installer plus single-APK export
 | Dependency graph | Records only the base-to-installed-split relationship evidenced by PackageManager. Original AAB module dependencies remain unknown. |
 | Authorized extraction | Direct process read with an already-authorized Shizuku staging adapter as the controlled fallback. |
 | Default split-to-single reconstruction | ARSCLib merges the base APK and every installed split, sanitizes split-only manifest metadata, validates DEX/resources/native libraries, signs with the DroidConvert export key and verifies the resulting APK. The user explicitly acknowledges signing/behavior risks before export. |
-| Single-file output | Both single and split installations produce one `.apk`. Single APKs are copied byte-for-byte; split APKs are reconstructed into one APK and re-signed with DroidConvert's export certificate. |
+| Single-file output | Single APKs are copied byte-for-byte; split APKs can be explicitly reconstructed into one APK and re-signed with DroidConvert's export certificate. |\n| Split archive output | Split installations can also be exported as a ZIP-based `.apks` file containing `base.apk`, every installed split APK, and a strict `droidconvert-apks-v1` manifest with per-component sizes and SHA-256 digests. Original APK bytes and publisher signatures are preserved. |
 | APKS package installer | Bundletool `ExtractApksCommand` and `ApkMatcher` read `toc.pb`, select ABI/density/language/SDK variants from the live device specification, and extract selected modules. Each APK is validated for ZIP/CRC, package/version/split identity and signer before one full-install PackageInstaller session is committed. |\n| Installation result | Android PackageInstaller's status callback handles pending user confirmation and reports success/failure; a submitted session is not treated as a completed installation. |
 | Permissions | No broad storage permission was added as a workaround. Existing permissions remain subject to feature and distribution-policy review. |
 | UI metadata | App detail view now shows reported install/update dates, min/target SDK, native library directory, shared libraries and inventory warnings. |
@@ -49,7 +49,7 @@ Target: DroidConvert 0.9.0 — APKS installer plus single-APK export
 - Components/features that were never installed or delivered to this device cannot be recovered from the installed file set.
 
 
-## APKS installer flow (0.9.0)
+## APKS installer flow (0.9.1)
 
     User-selected .apks
       → ZIP structure validation (not extension-only)
@@ -61,7 +61,7 @@ Target: DroidConvert 0.9.0 — APKS installer plus single-APK export
       → Android confirmation UI when required
       → PackageInstaller result callback (success/failure)
 
-- Unknown ZIP archives and unsupported APKS layouts are rejected; they are never passed to PackageInstaller as if they were APKs.
+- Unknown ZIP archives and unsupported APKS layouts are rejected; they are never passed to PackageInstaller as if they were APKs.\n- DroidConvert's own exported `.apks` ZIP is accepted through the strict `droidconvert-apks-v1` manifest fallback. Export is byte-preserving, read-back verified, and does not merge or re-sign component APKs.\n- The installed-app list exposes a separate `Export split ZIP (.apks)` action for split packages; the existing `Export one APK` action remains a separate, risk-acknowledged reconstruction path.
 - Bundletool archives use `toc.pb` and official ApkMatcher targeting. A strict alternate parser supports only DroidConvert's own `droidconvert-manifest.json` archive and verifies the exact component list, size and SHA-256; unknown third-party layouts without `toc.pb` are rejected.
 - Device targeting uses bundletool's official matching logic. Feature modules are requested with `_ALL_`; modules absent from the archive cannot be installed.
 - Android's PackageInstaller owns the final install decision. Storage, unknown-source authorization, signing continuity, Android SDK constraints and OEM restrictions still apply.
