@@ -62,6 +62,6 @@ Target: DroidConvert 0.9.0 — APKS installer plus single-APK export
       → PackageInstaller result callback (success/failure)
 
 - Unknown ZIP archives and unsupported APKS layouts are rejected; they are never passed to PackageInstaller as if they were APKs.
-- The first implementation requires bundletool `toc.pb`; alternate third-party APKS layouts without it are not yet supported.
+- Bundletool archives use `toc.pb` and official ApkMatcher targeting. A strict alternate parser supports only DroidConvert's own `droidconvert-manifest.json` archive and verifies the exact component list, size and SHA-256; unknown third-party layouts without `toc.pb` are rejected.
 - Device targeting uses bundletool's official matching logic. Feature modules are requested with `_ALL_`; modules absent from the archive cannot be installed.
 - Android's PackageInstaller owns the final install decision. Storage, unknown-source authorization, signing continuity, Android SDK constraints and OEM restrictions still apply.
