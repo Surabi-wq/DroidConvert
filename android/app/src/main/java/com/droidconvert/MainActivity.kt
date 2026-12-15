@@ -291,8 +291,20 @@ class MainActivity : ComponentActivity() {
                     }
                     ApkArchiveInput(role, file)
                 }
+                val sourceLocales = if (Build.VERSION.SDK_INT >= 24) {
+                    val localeList = resources.configuration.locales
+                    (0 until localeList.size()).map { localeList[it].toLanguageTag() }
+                } else @Suppress("DEPRECATION") listOf(resources.configuration.locale.toLanguageTag())
+                val sourceDevice = org.json.JSONObject().apply {
+                    put("sdk", Build.VERSION.SDK_INT)
+                    put("supportedAbis", org.json.JSONArray(Build.SUPPORTED_ABIS.toList()))
+                    put("densityDpi", resources.displayMetrics.densityDpi)
+                    put("locales", org.json.JSONArray(sourceLocales))
+                    put("manufacturer", Build.MANUFACTURER)
+                    put("model", Build.MODEL)
+                }
                 val expected = contentResolver.openOutputStream(uri, "w")?.use { output ->
-                    ApksArchiveBuilder.write(archiveInputs, output, control)
+                    ApksArchiveBuilder.write(archiveInputs, output, control, sourceDevice)
                 } ?: error("Unable to open selected APKS destination.")
 
                 control.checkCancelled()
