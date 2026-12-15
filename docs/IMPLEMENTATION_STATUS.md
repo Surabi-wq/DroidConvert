@@ -1,7 +1,7 @@
 # DroidConvert implementation status
 
 Last updated: 15 December 2026
-Target: DroidConvert 0.8.5 single-APK reconstruction
+Target: DroidConvert 0.9.0 — APKS installer plus single-APK export
 
 ## Implemented in source
 
@@ -13,7 +13,7 @@ Target: DroidConvert 0.8.5 single-APK reconstruction
 | Authorized extraction | Direct process read with an already-authorized Shizuku staging adapter as the controlled fallback. |
 | Default split-to-single reconstruction | ARSCLib merges the base APK and every installed split, sanitizes split-only manifest metadata, validates DEX/resources/native libraries, signs with the DroidConvert export key and verifies the resulting APK. The user explicitly acknowledges signing/behavior risks before export. |
 | Single-file output | Both single and split installations produce one `.apk`. Single APKs are copied byte-for-byte; split APKs are reconstructed into one APK and re-signed with DroidConvert's export certificate. |
-| Installation | Reconstructed `.apk` files are passed to Android PackageInstaller. Legacy `.apks` history records remain installable for backward compatibility. |
+| APKS package installer | Bundletool `ExtractApksCommand` and `ApkMatcher` read `toc.pb`, select ABI/density/language/SDK variants from the live device specification, and extract selected modules. Each APK is validated for ZIP/CRC, package/version/split identity and signer before one full-install PackageInstaller session is committed. |\n| Installation result | Android PackageInstaller's status callback handles pending user confirmation and reports success/failure; a submitted session is not treated as a completed installation. |
 | Permissions | No broad storage permission was added as a workaround. Existing permissions remain subject to feature and distribution-policy review. |
 | UI metadata | App detail view now shows reported install/update dates, min/target SDK, native library directory, shared libraries and inventory warnings. |
 | Tests | Added component inventory tests for hash/type/graph, missing files and names without source paths. |
@@ -47,3 +47,21 @@ Target: DroidConvert 0.8.5 single-APK reconstruction
 - Universal APK reconstruction from arbitrary installed split sets is not guaranteed. Bundletool universal mode requires original AAB/build input or a legitimate existing universal artifact.
 - A reconstructed single APK is not guaranteed to preserve the original publisher signing identity or runtime behavior. The user must acknowledge this risk before starting a split merge.
 - Components/features that were never installed or delivered to this device cannot be recovered from the installed file set.
+
+
+## APKS installer flow (0.9.0)
+
+    User-selected .apks
+      → ZIP structure validation (not extension-only)
+      → require bundletool toc.pb metadata
+      → device spec: supported ABIs + locales + density + SDK
+      → bundletool ApkMatcher selects compatible base/config/feature APKs
+      → APK CRC/manifest/package/version/split/signer validation
+      → one PackageInstaller full-install session
+      → Android confirmation UI when required
+      → PackageInstaller result callback (success/failure)
+
+- Unknown ZIP archives and unsupported APKS layouts are rejected; they are never passed to PackageInstaller as if they were APKs.
+- The first implementation requires bundletool `toc.pb`; alternate third-party APKS layouts without it are not yet supported.
+- Device targeting uses bundletool's official matching logic. Feature modules are requested with `_ALL_`; modules absent from the archive cannot be installed.
+- Android's PackageInstaller owns the final install decision. Storage, unknown-source authorization, signing continuity, Android SDK constraints and OEM restrictions still apply.
