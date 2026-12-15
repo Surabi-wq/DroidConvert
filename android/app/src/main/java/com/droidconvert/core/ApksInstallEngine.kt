@@ -196,7 +196,7 @@ object ApksInstallEngine {
             found
         } ?: Build.SUPPORTED_ABIS.firstOrNull { lower.contains(it.lowercase(Locale.ROOT)) }
         val density = Regex("(ldpi|mdpi|tvdpi|hdpi|xhdpi|xxhdpi|xxxhdpi)").find(lower)?.value
-        val language = Regex("(?:^|[_-])([a-z]{2,3}(?:[-_][a-z]{2})?)(?:$|[_-])")
+        val language = Regex("(?:^|[._-])([a-z]{2,3}(?:[-_][a-z]{2})?)(?:$|[._-])")
             .find(name.lowercase(Locale.ROOT))?.groupValues?.getOrNull(1)
         return ApksComponent(file, split, info.packageName, version, signer, file.length(),
             when {
@@ -204,7 +204,8 @@ object ApksInstallEngine {
                 lower.contains("abi") || abi != null -> "ABI"
                 density != null -> "DENSITY"
                 language != null -> "LANGUAGE"
-                else -> "FEATURE / CONFIG"
+                name.startsWith("config.", true) -> "CONFIGURATION"
+                else -> "FEATURE"
             }, abi, density, language)
     }
 
