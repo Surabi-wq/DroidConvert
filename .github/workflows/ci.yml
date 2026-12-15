@@ -112,6 +112,32 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Resolve and identify mixed DEX/Java dependency archives
+        working-directory: android
+        shell: bash
+        run: |
+          gradle :app:dependencies --configuration releaseRuntimeClasspath
+          python3 - <<'PY'
+          import glob, os, zipfile
+          roots = [os.path.expanduser("~/.gradle/caches/modules-2/files-2.1")]
+          found = []
+          for root in roots:
+              for path in glob.glob(root + "/**/*.jar", recursive=True):
+                  try:
+                      with zipfile.ZipFile(path) as archive:
+                          names = archive.namelist()
+                      has_dex = any(n.endswith(".dex") for n in names)
+                      has_class = any(n.endswith(".class") for n in names)
+                      if has_dex and has_class:
+                          found.append(path)
+                  except (OSError, zipfile.BadZipFile):
+                      pass
+          if found:
+              print("Archives containing both DEX and Java bytecode:")
+              print("\\n".join(found))
+          else:
+              print("No mixed DEX/Java JAR found in the Gradle module cache.")
+          PY
       - name: Build installable Android release package
         working-directory: android
         shell: bash
