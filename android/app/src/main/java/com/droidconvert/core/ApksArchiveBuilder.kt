@@ -99,12 +99,14 @@ object ApksArchiveBuilder {
         val density = Regex("(xxxhdpi|xxhdpi|xhdpi|hdpi|tvdpi|mdpi|ldpi)").find(lower)?.value
         val language = Regex("(?:^|[._-])([a-z]{2,3}(?:[-_][a-z]{2})?)(?:$|[._-])")
             .find(split?.lowercase() ?: "")?.groupValues?.getOrNull(1)
+        val isConfigSplit = split?.startsWith("config.", true) == true ||
+            split?.contains(".config.", ignoreCase = true) == true
         val kind = when {
             split == null -> "BASE"
-            nativeAbis.isNotEmpty() || lower.contains("abi") -> "ABI"
+            isConfigSplit && declaredAbis.isNotEmpty() -> "ABI"
             density != null -> "DENSITY"
             language != null -> "LANGUAGE"
-            split.startsWith("config.", true) -> "CONFIGURATION"
+            isConfigSplit -> "CONFIGURATION"
             else -> "FEATURE"
         }
         return Targeting(split, kind, declaredAbis, density, language)
