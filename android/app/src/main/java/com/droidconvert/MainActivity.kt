@@ -327,7 +327,7 @@ class MainActivity : ComponentActivity() {
                     appendLine("Component SHA-256 checks: passed")
                     appendLine()
                     appendLine("The original APK component bytes and publisher signatures are preserved. DroidConvert does not merge or re-sign this archive.")
-                    appendLine("This archive uses droidconvert-apks-v1 manifest and can be opened directly by the APKS Installer Engine.")
+                    appendLine("This archive uses the droidconvert-apks-v2 manifest and can be opened by the DroidConvert APKS Installer Engine.")
                     appendLine("Only components installed and readable on this device are included; missing on-demand modules cannot be recovered.")
                 }
                 addHistory(outputName, uri.toString(), true, summary)
@@ -780,14 +780,14 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, SystemAccessActivity::class.java))
         }
         info("Appearance","Follows Android system theme","Light and dark modes follow your device's system setting.")
-        info("Export verification","Every export produces one .apk file.","Single APK sources are copied byte-for-byte. Split installations are merged into one standalone APK using ARSCLib, then structurally validated, signed, cryptographically verified and read back with SHA-256 verification. Split reconstruction changes the publisher signing identity and may alter application behavior.")
+        info("Export verification","Standalone APK and byte-preserving split APKS exports.","Single APK sources are copied byte-for-byte. Split packages can be exported as a complete .apks archive that preserves each original component and signature, or explicitly reconstructed into one standalone APK using ARSCLib. Reconstruction changes the publisher signing identity and may alter application behavior.")
         val inventory = PackageInventory(this)
         val visibility = if (inventory.hasBroadPackageVisibility()) "Broad package visibility available" else "Limited to packages visible through Android queries"
         info("Package inventory access",visibility,"On Android 11+, complete inventory requires QUERY_ALL_PACKAGES. Google Play requires an approved Permissions Declaration for eligible core use cases; the launcher-query fallback cannot show every installed package.")
         val installPermission = if (android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) "Allowed by Android" else "Not allowed yet"
         info("Package installation permission",installPermission,"Enable Allow from this source in Android Settings before using Install package. Android always controls the final confirmation and compatibility checks.")
         info("Privacy and access","Android package visibility","DroidConvert exports APK source files; it does not claim access to private app data.")
-        info("Version","DroidConvert 0.8.5","Semua hasil ekspor menggunakan satu berkas .apk. APK tunggal disalin tanpa perubahan. APK split digabung melalui ARSCLib, seluruh komponen terpasang diproses, lalu hasil divalidasi dan ditandatangani ulang dengan sertifikat DroidConvert. Tanda tangan penerbit asli tidak dipertahankan untuk APK hasil penggabungan; aplikasi dapat kehilangan fungsi yang bergantung pada sertifikat aslinya.")
+        info("Version","DroidConvert 0.9.2","APK tunggal diekspor tanpa perubahan. Paket split dapat diekspor sebagai arsip .apks yang mempertahankan komponen dan tanda tangan asli, atau direkonstruksi menjadi satu APK jika pengguna memilihnya. Rekonstruksi satu APK mengganti sertifikat penerbit dan dapat memengaruhi fungsi yang bergantung pada tanda tangan asli.")
     }
     private fun scan() {
         busy(true,"Scanning installed applications…")
