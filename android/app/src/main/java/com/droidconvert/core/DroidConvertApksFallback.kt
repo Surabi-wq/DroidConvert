@@ -121,11 +121,12 @@ internal object DroidConvertApksFallback {
                 required.isEmpty() || chosen == null || chosen in required
             }
         }
-        retainedModules.forEach { component ->
+        (base + retainedModules).forEach { component ->
             val abis = component.optJSONArray("abis") ?: return@forEach
             val required = (0 until abis.length()).map { abis.getString(it) }
             require(required.isEmpty() || supportedAbis.isEmpty() || required.any { it in supportedAbis }) {
-                "Feature module ${component.optString("splitName")} contains native libraries incompatible with this device."
+                val module = component.optString("splitName").ifBlank { "base APK" }
+                "$module contains native libraries incompatible with this device."
             }
         }
         val abiCompatible = retainedModules + selectedAbiVariants
