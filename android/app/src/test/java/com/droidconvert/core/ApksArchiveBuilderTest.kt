@@ -28,7 +28,7 @@ class ApksArchiveBuilderTest {
             }
             assertTrue(entries["base.apk"]!!.contentEquals(base.readBytes()))
             assertTrue(entries["splits/split_config.arm64_v8a.apk"]!!.contentEquals(split.readBytes()))
-            assertTrue(entries["droidconvert-manifest.json"]!!.toString(Charsets.UTF_8).contains("droidconvert-apks-v1"))
+            assertTrue(entries["droidconvert-manifest.json"]!!.toString(Charsets.UTF_8).contains("droidconvert-apks-v2"))
         } finally {
             base.delete()
             split.delete()
@@ -63,6 +63,34 @@ class ApksArchiveBuilderTest {
             split.delete()
             archive.delete()
             extracted.deleteRecursively()
+        }
+    }
+
+
+    @Test fun installerFallbackSelectsOnlyPreferredAbiVariant() {
+        val base = ApkTestFixture.create("base")
+        val arm = ApkTestFixture.create("arm", manifest = true)
+        val x86 = ApkTestFixture.create("x86", manifest = true)
+        val archive = File.createTempFile("droidconvert-abi-", ".apks")
+        val extracted = File.createTempFile("droidconvert-abi-out-", "dir").apply { delete(); mkdirs() }
+        try {
+            archive.outputStream().use { output ->
+                ApksArchiveBuilder.write(
+                    listOf(
+                        ApkArchiveInput("base", base),
+                        ApkArchiveInput("split_001_config.arm64_v8a", arm),
+                        ApkArchiveInput("split_002_config.x86", x86)
+                    ),
+                    output
+                )
+            }
+            val components = DroidConvertApksFallback.extract(
+                archive, extracted, listOf("arm64-v8a", "armeabi-v7a"), 420, listOf("en-US")
+            )
+            assertEquals(2, components.size)
+            assertTrue(File(extracted, "base.apk").exists())
+        } finally {
+            base.delete(); arm.delete(); x86.delete(); archive.delete(); extracted.deleteRecursively()
         }
     }
 
