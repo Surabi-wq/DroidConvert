@@ -123,8 +123,6 @@ object ApksInstallEngine {
             val signers = components.map { it.signer }.distinct()
             require(signers.size == 1) { "Signature mismatch: selected APK components are not signed by the same certificate." }
 
-            val flags = if (Build.VERSION.SDK_INT >= 33) PackageManager.PackageInfoFlags.of(0)
-                else @Suppress("DEPRECATION") PackageManager.GET_META_DATA
             val archiveInfo = context.packageManager.getPackageArchiveInfo(base.single().file.absolutePath,
                 if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
                 ?: error("Android PackageManager cannot read base APK metadata.")
@@ -181,8 +179,16 @@ object ApksInstallEngine {
         val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         val name = split ?: "base"
         val lower = (file.name + " " + name).lowercase(Locale.ROOT)
-        val abi = Build.SUPPORTED_ABIS.firstOrNull { lower.contains(it.lowercase(Locale.ROOT)) }
-            ?: Regex("lib/([^/]+)/").find(file.name)?.groupValues?.getOrNull(1)
+        val abi = java.util.zip.ZipFile(file).use { zip ->
+            val entries = zip.entries()
+            var found: String? = null
+            while (entries.hasMoreElements() && found == null) {
+                val entry = entries.nextElement().name
+                val parts = entry.split('/')
+                if (parts.size >= 3 && parts[0] == "lib" && parts.last().endsWith(".so")) found = parts[1]
+            }
+            found
+        } ?: Build.SUPPORTED_ABIS.firstOrNull { lower.contains(it.lowercase(Locale.ROOT)) }
         val density = Regex("(ldpi|mdpi|tvdpi|hdpi|xhdpi|xxhdpi|xxxhdpi)").find(lower)?.value
         val language = Regex("(?:^|[_-])([a-z]{2,3}(?:[-_][a-z]{2})?)(?:$|[_-])")
             .find(name.lowercase(Locale.ROOT))?.groupValues?.getOrNull(1)
