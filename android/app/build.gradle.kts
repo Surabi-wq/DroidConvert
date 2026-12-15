@@ -49,8 +49,8 @@ val bundletoolJarProvider = providers.provider {
 val bundletoolTransitiveArtifacts = bundletoolRuntime.incoming.artifactView {
     componentFilter { id ->
         id !is ModuleComponentIdentifier ||
-            id.group != "com.android.tools.build" ||
-            id.module != "bundletool"
+            ((id.group != "com.android.tools.build" || id.module != "bundletool") &&
+                (id.group != "org.slf4j" || id.module != "slf4j-api"))
     }
 }.files
 val sanitizedBundletoolJar = layout.buildDirectory.file(
