@@ -319,7 +319,7 @@ class MainActivity : ComponentActivity() {
             val actions=LinearLayout(this).apply{gravity=Gravity.END}
             actions.addView(button("Details"){showDetails(item)})
             actions.addView(button("Analyze"){analyze(item)})
-            actions.addView(button("Export APK") {
+            actions.addView(button(if (item.isSplitPackage) "Export complete package" else "Export APK") {
                 selected = item
                 pendingOutputName = packageExportFileName(item)
                 savePackage.launch(pendingOutputName)
@@ -495,7 +495,7 @@ class MainActivity : ComponentActivity() {
                     busy(false, "Installation handed to Android")
                     message(
                         "Android installer opened",
-                        "DroidConvert submitted the standalone APK to Android Package Installer. Confirm the installation in the Android system dialog."
+                        if (splitArchive) "DroidConvert submitted the complete base-and-split APK set to Android Package Installer in one session. Confirm installation in the Android system dialog." else "DroidConvert submitted the standalone APK to Android Package Installer. Confirm installation in the Android system dialog."
                     )
                 }
             } catch (error: Exception) {
