@@ -89,6 +89,15 @@ dependencies {
     // unused archive-mode DEX payload; retain the Java implementation and all other resources.
     bundletoolArchive("com.android.tools.build:bundletool:1.17.2")
     implementation(files(sanitizedBundletoolJar).builtBy(sanitizeBundletoolArchiveDex))
+    // Runtime dependencies declared by bundletool's published POM. The root fat JAR
+    // is supplied above in sanitized form, so preserve its dependency graph explicitly.
+    implementation("com.android.tools.build:aapt2-proto:7.3.0-alpha07-8248216")
+    implementation("com.google.auto.value:auto-value-annotations:1.6.2")
+    implementation("com.google.dagger:dagger:2.28.3")
+    implementation("com.google.errorprone:error_prone_annotations:2.3.1")
+    implementation("javax.inject:javax.inject:1")
+    implementation("org.bitbucket.b_c:jose4j:0.9.5")
+    implementation("org.slf4j:slf4j-api:1.7.30")
     // Bundletool exposes these types in its public command and protobuf APIs.
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("com.google.protobuf:protobuf-java:3.25.5")
