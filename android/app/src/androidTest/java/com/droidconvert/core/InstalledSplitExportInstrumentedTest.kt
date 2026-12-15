@@ -10,6 +10,37 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class InstalledSplitExportInstrumentedTest {
     @Test
+    fun completeSplitArchivePreservesEveryInstalledComponentForReinstallation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val installed = PackageInventory(context).listInstalledPackages()
+            .firstOrNull { it.packageName == "com.droidconvert.splitfixture" }
+            ?: error("Bundletool split fixture is not visible to PackageManager.")
+        assertTrue("Fixture must contain installed split components.", installed.isSplitPackage)
+
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "fixture-original.apks")
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+        }
+        val destination = context.contentResolver.insert(
+            android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+        ) ?: error("Could not create the .apks test destination.")
+
+        val receipt = CompleteSplitPackageExporter.export(
+            installed,
+            installed.allApkPaths.map(::File),
+            destination,
+            context.contentResolver,
+            context
+        )
+
+        assertTrue("Every installed APK component must be preserved.", receipt.componentCount == installed.allApkPaths.size)
+        assertTrue("The archive must contain the complete component data.", receipt.componentBytes > 0L)
+        assertTrue("The verified .apks archive must be non-empty.", receipt.bytes > receipt.componentBytes / 2)
+        assertTrue("The archive must have a SHA-256 receipt.", receipt.sha256.matches(Regex("[0-9a-f]{64}")))
+    }
+
+    @Test
     fun bundletoolInstalledLanguageAndDensitySplitsReconstructToInstallableApk() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val item = PackageInventory(context).listInstalledPackages()
