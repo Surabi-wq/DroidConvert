@@ -144,7 +144,7 @@ object ApksInstallEngine {
                 context.resources.configuration.locales.toLanguageTags()
             } else @Suppress("DEPRECATION") context.resources.configuration.locale.toLanguageTag()
             val deviceSummary = "Android API ${Build.VERSION.SDK_INT} · ${Build.SUPPORTED_ABIS.joinToString()} · ${density}dpi · $locales"
-            ApksInstallPlan(workspace, packageName, appName, versionName, version, components,
+            return ApksInstallPlan(workspace, packageName, appName, versionName, version, components,
                 deviceSummary, components.sumOf { it.bytes })
         } catch (error: Exception) {
             workspace.deleteRecursively()
