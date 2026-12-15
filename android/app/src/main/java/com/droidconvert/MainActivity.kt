@@ -42,6 +42,84 @@ class MainActivity : ComponentActivity() {
     private val accent get() = if (dark) Color.rgb(125,174,255) else Color.rgb(45,105,205)
     private val stroke get() = if (dark) Color.rgb(53,66,85) else Color.rgb(229,233,239)
 
+    private var preparedApksPlan: ApksInstallPlan? = null
+    private val openApks = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) {
+            status.text = "APKS selection cancelled"
+        } else {
+            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            analyzeSelectedApks(uri)
+        }
+    }
+
+    private fun analyzeSelectedApks(uri: android.net.Uri) {
+        status.text = "Reading APKS · analyzing components · matching device configuration…"
+        progress.visibility = View.VISIBLE
+        worker.execute {
+            try {
+                val plan = ApksInstallEngine.prepare(this, uri, cacheDir)
+                preparedApksPlan = plan
+                runOnUiThread {
+                    progress.visibility = View.GONE
+                    status.text = "APKS analysis completed · ${plan.components.size} compatible components"
+                    AlertDialog.Builder(this)
+                        .setTitle("APKS analysis completed")
+                        .setMessage(plan.toUserReport())
+                        .setNegativeButton("Close") { _, _ -> plan.workspace.deleteRecursively() }
+                        .setPositiveButton("Install application") { _, _ -> installPreparedApks(plan) }
+                        .setOnCancelListener { plan.workspace.deleteRecursively() }
+                        .show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    progress.visibility = View.GONE
+                    status.text = "APKS analysis failed"
+                    message("APKS could not be prepared", friendlyApksError(error))
+                }
+            }
+        }
+    }
+
+    private fun installPreparedApks(plan: ApksInstallPlan) {
+        status.text = "Preparing Android PackageInstaller session…"
+        progress.visibility = View.VISIBLE
+        worker.execute {
+            try {
+                val sessionId = ApksInstallEngine.install(this, plan)
+                plan.workspace.deleteRecursively()
+                runOnUiThread {
+                    progress.visibility = View.GONE
+                    status.text = "Installation session $sessionId submitted · awaiting Android result"
+                    message("Installation submitted to Android",
+                        "Android PackageInstaller is processing ${plan.applicationName}. Confirm any system installation prompt. DroidConvert will report the result returned by Android.")
+                }
+            } catch (error: Exception) {
+                plan.workspace.deleteRecursively()
+                runOnUiThread {
+                    progress.visibility = View.GONE
+                    status.text = "Installation could not be started"
+                    message("Installation failed", friendlyApksError(error))
+                }
+            }
+        }
+    }
+
+    private fun friendlyApksError(error: Throwable): String {
+        val detail = generateSequence(error) { it.cause }
+            .mapNotNull { it.message?.takeIf(String::isNotBlank) }
+            .distinct().take(4).joinToString("\\n")
+        val reason = when {
+            detail.contains("toc.pb", true) -> "Invalid or unsupported APKS archive. A bundletool toc.pb index is required."
+            detail.contains("base APK", true) -> "Missing Base APK. The package cannot be installed without its base component."
+            detail.contains("ABI", true) || detail.contains("compatible APK", true) -> "No compatible device variant was found for this CPU architecture, Android version, language or screen density."
+            detail.contains("Signature", true) || detail.contains("signer", true) -> "Signature mismatch. All selected components must use the same publisher certificate."
+            detail.contains("version", true) -> "Split version mismatch. The package components must have the same version."
+            detail.contains("package name", true) -> "Package identity mismatch. Components from different applications cannot be combined."
+            else -> "The package could not be validated or prepared for installation."
+        }
+        return reason + if (detail.isBlank()) "" else "\\n\\nTechnical details:\\n$detail"
+    }
+
     private val savePackage = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val item = selected
         if (uri == null || item == null) { busy(false, "Export cancelled"); return@registerForActivityResult }
@@ -163,7 +241,7 @@ class MainActivity : ComponentActivity() {
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20),dp(14),dp(20),dp(14)); setBackgroundColor(surface) }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brand.addView(text("DroidConvert",21f,true,ink))
-        brand.addView(text("APK WORKSPACE",10f,true,muted))
+        brand.addView(text("APK WORKSPACE · 0.9.0",10f,true,muted))
         header.addView(brand, LinearLayout.LayoutParams(0,-2,1f))
         header.addView(Button(this).apply {
             text = "⚙ Settings"
@@ -245,6 +323,10 @@ class MainActivity : ComponentActivity() {
         stats.addView(space(8),LinearLayout.LayoutParams(dp(8),1))
         stats.addView(stat("SOURCE SIZE",formatBytes(apps.sumOf{it.totalSourceBytes}),"APK files"),LinearLayout.LayoutParams(0,-2,1f))
         page.addView(stats)
+        section("Package installer")
+        action("APKS Installer","Analyze device-compatible Base and Split APKs, then install them together","Select APKS file") {
+            openApks.launch(arrayOf("application/octet-stream", "application/zip"))
+        }
         section("Quick actions")
         action("Installed applications","Search, inspect and export APK packages","Browse apps") { current="Apps"; render() }
         action("Compatibility analyzer","Review package requirements against this device","Open analyzer") { current="Analyze"; render() }
