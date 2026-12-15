@@ -406,6 +406,27 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
         render()
         requestPackageInventoryConsent()
+        handleIncomingApksIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingApksIntent(intent)
+    }
+
+    private fun handleIncomingApksIntent(incoming: Intent?) {
+        if (incoming?.action != Intent.ACTION_VIEW) return
+        val uri = incoming.data ?: return
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        }.getOrNull().orEmpty()
+        val mime = incoming.type.orEmpty()
+        if (!name.endsWith(".apks", ignoreCase = true) &&
+            mime !in setOf("application/zip", "application/octet-stream")) return
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        analyzeSelectedApks(uri)
     }
 
     /**
